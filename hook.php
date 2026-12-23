@@ -3,6 +3,7 @@
 use GlpiPlugin\Escalations\Api;
 use GlpiPlugin\Escalations\Escalation;
 use GlpiPlugin\Escalations\Kpi;
+use GlpiPlugin\Escalations\KpiSend;
 use GlpiPlugin\Escalations\Log;
 use GlpiPlugin\Escalations\Outbox;
 use GlpiPlugin\Escalations\Notice;
@@ -103,6 +104,12 @@ function plugin_escalations_install(): bool
             PRIMARY KEY (`id`), UNIQUE KEY `kpi_period` (`kpis_id`, `period`)",
         Kpi::ACTIONS => "`id` int $sign NOT NULL AUTO_INCREMENT, `kpis_id` $int, `period` char(7) NOT NULL, `cause` text, `plan` text, `users_id` $int, `due_date` date DEFAULT NULL,
             `status` varchar(6) NOT NULL DEFAULT 'open', `done_at` datetime DEFAULT NULL, `date_creation` datetime DEFAULT NULL, PRIMARY KEY (`id`), KEY `kpi` (`kpis_id`, `period`)",
+        // envio automático do PDF de KPIs: destinatários, data e resultado do último disparo
+        KpiSend::TABLE => "`id` int $sign NOT NULL AUTO_INCREMENT, `name` varchar(150) NOT NULL, `users` varchar(2000) NOT NULL DEFAULT '', `emails` text, `frequency` varchar(8) NOT NULL DEFAULT 'monthly',
+            `day` tinyint NOT NULL DEFAULT 1, `weekday` tinyint NOT NULL DEFAULT 1, `send_date` date DEFAULT NULL, `send_time` char(5) NOT NULL DEFAULT '08:00', `ref` varchar(8) NOT NULL DEFAULT 'previous',
+            `policies_id` $int, `message` text, `is_active` tinyint NOT NULL DEFAULT 1, `next_run_at` datetime DEFAULT NULL, `retries` tinyint NOT NULL DEFAULT 0, `last_run_at` datetime DEFAULT NULL,
+            `last_status` varchar(8) NOT NULL DEFAULT '', `last_info` varchar(500) NOT NULL DEFAULT '', `users_id_author` $int, `date_creation` datetime DEFAULT NULL, `date_mod` datetime DEFAULT NULL,
+            PRIMARY KEY (`id`), KEY `due` (`is_active`, `next_run_at`)",
     ];
     foreach ($tables as $table => $def) {
         if (!$DB->tableExists($table)) {
@@ -192,7 +199,7 @@ function plugin_escalations_install(): bool
 function plugin_escalations_uninstall(): bool
 {
     global $DB;
-    foreach ([Kpi::ACTIONS, Kpi::VALUES, Kpi::TABLE, Notice::TABLE, Perms::PROFILES, Perms::USERS, Outbox::TABLE, Api::TRACKED, Api::SOURCES, Slo::SNAPSHOTS, Log::TABLE, Escalation::DELIVERIES, Escalation::TABLE, Policy::RULES, Policy::TARGETS, Policy::LEVELS, Policy::TABLE] as $table) {
+    foreach ([KpiSend::TABLE, Kpi::ACTIONS, Kpi::VALUES, Kpi::TABLE, Notice::TABLE, Perms::PROFILES, Perms::USERS, Outbox::TABLE, Api::TRACKED, Api::SOURCES, Slo::SNAPSHOTS, Log::TABLE, Escalation::DELIVERIES, Escalation::TABLE, Policy::RULES, Policy::TARGETS, Policy::LEVELS, Policy::TABLE] as $table) {
         $DB->dropTable($table, true);
     }
     Config::deleteConfigurationValues(Settings::CONTEXT, array_keys(Settings::DEFAULTS));

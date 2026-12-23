@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.6.0
+- Envio automático do PDF de KPIs por e-mail: destinatários, mensal, semanal ou data única, com registro na Caixa de saída e nos Logs.
+
 ## 0.5.2
 - Todos os cartões abrem a gaveta lateral com a lista por trás do número.
 - Gráficos em Apache ECharts (o do GLPI), com dica e clique no mês.

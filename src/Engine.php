@@ -55,6 +55,12 @@ class Engine
         } catch (Throwable $t) {
             Log::file('scan: ' . $t->getMessage());
         }
+        // 5. envio automático do PDF de KPIs
+        try {
+            $n += KpiSend::runDue();
+        } catch (Throwable $t) {
+            Log::file('kpisend: ' . $t->getMessage());
+        }
         Settings::set(['last_tick_ms' => (string) (int) round((microtime(true) - $t0) * 1000)]);
         return $n;
     }

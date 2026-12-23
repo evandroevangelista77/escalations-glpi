@@ -25,6 +25,15 @@
         }
     }, true);
 
+    // envio automático de KPIs: mostra só o campo da frequência escolhida
+    const freq = () => document.querySelectorAll('[data-freq-select]').forEach((sel) => {
+        sel.form?.querySelectorAll('[data-freq]').forEach((el) => { el.hidden = el.getAttribute('data-freq') !== sel.value; });
+    });
+    document.addEventListener('change', (e) => { if (e.target.matches?.('[data-freq-select]')) freq(); });
+    // o GLPI troca o <select> por um componente próprio, que só avisa a mudança pelo jQuery
+    window.jQuery?.(document).on('change', '[data-freq-select]', freq);
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', freq); else freq();
+
     // modelos de perfil (tela Permissões): preenche as caixas da linha e a marca "somente notificado"
     document.addEventListener('change', (e) => {
         const sel = e.target;

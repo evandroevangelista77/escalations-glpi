@@ -28,6 +28,7 @@ echo "<div class='esc-dash'>";
 $qs = http_build_query(['mes' => $month, 'policy' => $policy]);
 echo Ui::title('KPIs do escalonamento', 'Indicadores automáticos e lançados à mão, com meta, desvio, tempos e plano de ação. Mês de referência: ' . Kpi::label($month) . ($month === date('Y-m') ? ' (parcial)' : '') . '.',
     Ui::button('PDF executivo', Menu::url('/front/kpi_pdf.php?' . $qs), 'ti-file-type-pdf', 'btn-primary')
+    . (Kpi::canManage() ? Ui::button('Envio automático', Menu::url('/front/kpi_envio.php'), 'ti-mail-forward', 'btn-outline-primary') : '')
     . (Kpi::canManage() ? Ui::button('Novo KPI', Menu::url('/front/kpi.php?novo=1'), 'ti-plus', 'btn-outline-primary') : ''));
 echo Views::engineBanner();
 

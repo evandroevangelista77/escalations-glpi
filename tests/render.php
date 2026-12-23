@@ -86,7 +86,7 @@ foreach ($argv as $a) { // --eid=N e --pid=N apontam para registros existentes (
 }
 $pages = [
     'painel' => ['/front/painel.php', []], 'escalonamentos' => ['/front/escalonamentos.php', []], 'escalonamento' => ['/front/escalonamento.php', ['id' => $s['eid']]],
-    'novo' => ['/front/escalonamento.php', ['novo' => 1]], 'slo' => ['/front/slo.php', []], 'kpis' => ['/front/kpis.php', []], 'kpi-novo' => ['/front/kpi.php', ['novo' => 1]], 'kpi' => ['/front/kpi.php', ['id' => $s['kpi'] ?? 1]], 'gaps' => ['/front/gaps.php', ['policy' => $s['pid']]], 'logs' => ['/front/logs.php', []], 'outbox' => ['/front/outbox.php', []], 'permissoes' => ['/front/permissoes.php', []],
+    'novo' => ['/front/escalonamento.php', ['novo' => 1]], 'slo' => ['/front/slo.php', []], 'kpis' => ['/front/kpis.php', []], 'kpi-novo' => ['/front/kpi.php', ['novo' => 1]], 'kpi' => ['/front/kpi.php', ['id' => $s['kpi'] ?? 1]], 'kpi-envio' => ['/front/kpi_envio.php', []], 'kpi-envio-novo' => ['/front/kpi_envio.php', ['novo' => 1]], 'gaps' => ['/front/gaps.php', ['policy' => $s['pid']]], 'logs' => ['/front/logs.php', []], 'outbox' => ['/front/outbox.php', []], 'permissoes' => ['/front/permissoes.php', []],
     'hierarquias' => ['/front/hierarquias.php', []], 'hierarquia' => ['/front/hierarquia.php', ['id' => $s['pid']]], 'hierarquia-nova' => ['/front/hierarquia.php', []], 'config' => ['/front/config.php', []],
 ];
 $pageKey = $argv[2] ?? '';

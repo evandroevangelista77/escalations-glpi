@@ -14,7 +14,7 @@ use Glpi\Plugin\Hooks;
 use GlpiPlugin\Escalations\Escalation;
 use GlpiPlugin\Escalations\Menu;
 
-define('PLUGIN_ESCALATIONS_VERSION', '0.5.2');
+define('PLUGIN_ESCALATIONS_VERSION', '0.6.0');
 define('PLUGIN_ESCALATIONS_MIN_GLPI', '11.0.0');
 define('PLUGIN_ESCALATIONS_MAX_GLPI', '12.0.99');
 

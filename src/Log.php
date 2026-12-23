@@ -41,6 +41,7 @@ class Log
         'inbound'      => 'Resposta recebida',
         'webhook'      => 'Evento recebido',
         'test'         => 'Teste de canal',
+        'kpi_send'     => 'Envio de KPIs',
         'system'       => 'Sistema',
     ];
 

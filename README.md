@@ -4,7 +4,7 @@
 
 Escalonamento de áreas por **chamados** (SLA do GLPI), **eventos** (webhook do Zabbix e outros), com hierarquia de níveis, avisos por **e-mail** (com o histórico das escaladas), **pop-up no GLPI**, **Teams** e **WhatsApp**, ACK que interrompe a cadeia, **logs rastreáveis** e monitoramento de **SLO/SLA**.
 
-Chave/pasta: `escalations` · namespace `GlpiPlugin\Escalations` · tabelas `glpi_plugin_escalations_*` · versão 0.5.2.
+Chave/pasta: `escalations` · namespace `GlpiPlugin\Escalations` · tabelas `glpi_plugin_escalations_*` · versão 0.6.0.
 
 ## O que faz
 
@@ -25,6 +25,7 @@ Chave/pasta: `escalations` · namespace `GlpiPlugin\Escalations` · tabelas `glp
 | Logs rastreáveis | Código de rastreio `ESC-AAMMDD-XXXXX` em todas as mensagens. Cada ação é uma linha numerada por rastreio, **encadeada por hash**: edição ou exclusão no banco é detectada (botão "Verificar integridade"). Segredos nunca entram no log. Filtros, gaveta com detalhe e exportação CSV. |
 | SLO | Por hierarquia: SLO de ACK e de resolução, meta (%), janela (dias), alerta (% do prazo). Alerta e estouro avisam o dono da hierarquia. Painel com cumprimento, MTTA/MTTR, **orçamento de erro**, **burn rate de 24 h**, tendência diária. |
 | KPIs | Aba **KPIs**: indicadores **automáticos** (SLO de ACK e resolução, MTTA, MTTR, atrasos, passou do N1, cadeia esgotada, falhas, reincidência, SLA dos chamados, volume) e **manuais** (lançados por mês), com meta, margem, desvio e desvio %, gráficos de 6 e 12 meses, todos os casos fora do prazo, tratativas (causa, plano, responsável, prazo) e **PDF executivo** com logotipo opcional (`public/img/logo.png`). Direito SLO/gaps para ver; Administrar para definir; o responsável do KPI lança valores e tratativas. |
+| Envio automático de KPIs | **KPIs → Envio automático** (quem administra): destinatários (usuários e e-mails avulsos), mensal, semanal ou data única, horário, mês do relatório e hierarquia. O motor envia o PDF executivo em anexo; a Caixa de saída e os Logs registram cada envio; se ninguém receber, tenta de novo em 30 min (até 3 vezes). Respeita o modo simulação. |
 | SLA | Lê o prazo de solução (SLA) nativo dos chamados: cumprido, estourado, abertos em risco, estouros por entidade. |
 | Saúde do motor | Banner vermelho em todas as telas se o cron não roda há mais de 3 min. |
 
@@ -81,7 +82,7 @@ Cria registros `[Teste ESC]`, valida hierarquia, abertura, deduplicação, subid
 
 ## Situação
 
-- Versão **0.5.2**. No **GLPI 12** as telas foram conferidas no navegador; no **GLPI 11**, instalação e telas por linha de comando.
+- Versão **0.6.0**. No **GLPI 12** as telas foram conferidas no navegador; no **GLPI 11**, instalação e telas por linha de comando.
 - **Origens ativas por padrão: só o que nasce no GLPI.** O webhook de eventos e a API para outros plugins vêm **desligados**; ligue em **Configurações → Origens ativas**. Os avisos em pop-up da API (`Api::notify`) vêm ligados.
 - `webhook.php` e `inbound.php` ficam fora do login registrando-os no firewall (`Firewall::addPluginStrategyForLegacyScripts` + `SessionManager::registerPluginStatelessPath`, em `setup.php`). No GLPI 12 a variável `$SECURITY_STRATEGY` **não** vale para plugins.
 - Envio real de e-mail, Teams e WhatsApp ainda não foi testado; use o **modo simulação** antes.
