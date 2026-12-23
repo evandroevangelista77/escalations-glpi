@@ -36,16 +36,57 @@ $entItems = [];
 foreach (array_slice($sla['by_entity'], 0, 15, true) as $ent => $n) {
     $entItems[] = [Ui::entities()[$ent] ?? ('Entidade #' . $ent), $n . ' chamado(s) fora do prazo', '', '', '#ef4444'];
 }
-Drawer::add('sla', 'Chamados fora do SLA por entidade', 'ti-ticket', '#ef4444', Drawer::list($entItems, 'Chamados com prazo de solução que não cumpriram, por entidade (janela de ' . $sla['days'] . ' dias).', 'Fora do prazo', (string) $sla['breached'], 'Nenhum chamado fora do prazo.'));
+
+$window = Slo::windowRows();
+$perPolicy = function (string $field) use ($rows, $pct): string {
+    $html = Drawer::section('Por hierarquia');
+    foreach ($rows as $s) {
+        $v = match ($field) {
+            'ack' => $pct($s['ack']['compliance']),
+            'res' => $pct($s['res']['compliance']),
+            default => Ui::dur($s[$field]),
+        };
+        $meta = match ($field) {
+            'ack' => $s['ack_breaches'] . ' estourado(s) de ' . $s['total'],
+            'res' => $s['res_breaches'] . ' estourado(s) de ' . $s['total'],
+            default => $s['total'] . ' escalonamento(s) · ' . $s['days'] . ' dias',
+        };
+        $html .= Drawer::item($s['policy']['name'], $meta, Ui::e($v), Menu::url('/front/hierarquia.php?id=' . (int) $s['policy']['id']));
+    }
+    return $html;
+};
+$secs = fn (array $e, string $end) => strtotime($e[$end]) - strtotime($e['opened_at']);
+$acked = array_filter($window, fn ($e) => (bool) $e['acked_at']);
+usort($acked, fn ($a, $b) => $secs($b, 'acked_at') <=> $secs($a, 'acked_at'));
+$done = array_filter($window, fn ($e) => $e['state'] === 'resolved' && $e['resolved_at']);
+usort($done, fn ($a, $b) => $secs($b, 'resolved_at') <=> $secs($a, 'resolved_at'));
+Drawer::add('slo-ack', 'Cumprimento do ACK', 'ti-hand-stop', $compColor($tot['compliance_ack']), $perPolicy('ack') . Drawer::section('Estouraram o prazo de ACK')
+    . Drawer::cases(array_filter($window, fn ($e) => (int) $e['ack_breached']), 'Os casos que derrubam o percentual.', null, null, 'Nenhum ACK estourado na janela.'));
+Drawer::add('slo-res', 'Cumprimento da resolução', 'ti-circle-check', $compColor($tot['compliance_res']), $perPolicy('res') . Drawer::section('Estouraram o prazo de resolução')
+    . Drawer::cases(array_filter($window, fn ($e) => (int) $e['resolve_breached']), 'Os casos que derrubam o percentual.', null, null, 'Nenhuma resolução estourada na janela.'));
+Drawer::add('slo-mtta', 'Tempo médio de ACK', 'ti-clock', '#14b8a6', $perPolicy('mtta') . Drawer::section('ACKs mais demorados')
+    . Drawer::cases($acked, 'Do mais lento ao mais rápido.', null, fn ($e) => Ui::e(Ui::dur($secs($e, 'acked_at'))), 'Nenhum ACK na janela.', 20));
+Drawer::add('slo-mttr', 'Tempo médio de resolução', 'ti-clock-check', '#6366f1', $perPolicy('mttr') . Drawer::section('Resoluções mais demoradas')
+    . Drawer::cases($done, 'Da mais lenta à mais rápida.', null, fn ($e) => Ui::e(Ui::dur($secs($e, 'resolved_at'))), 'Nada resolvido na janela.', 20));
+Drawer::add('cron', 'Motor de escalonamento', 'ti-settings-automation', $h['ok'] ? '#22c55e' : '#ef4444', Drawer::lead('O motor roda a cada minuto. Sem um ciclo nos últimos 3 minutos ele é considerado parado: nada sobe de nível nem é enviado.')
+    . Drawer::item('Situação', $h['ok'] ? 'rodando normalmente' : 'verifique a ação automática do GLPI e o cron do servidor', Ui::badge($h['ok'] ? 'ativo' : 'PARADO', $h['ok'] ? '#22c55e' : '#ef4444'))
+    . Drawer::item('Último ciclo', $h['last'] !== '' ? Ui::dtSec($h['last']) : 'nunca rodou', $h['age'] !== null ? Ui::e('há ' . Ui::dur($h['age'])) : '')
+    . Drawer::item('Duração do último ciclo', '', Ui::e($h['ms'] . ' ms'))
+    . Drawer::actions([['Ver logs', Menu::url('/front/logs.php'), 'ti-file-search', 'btn-primary']]));
+Drawer::add('sla-total', 'Chamados com prazo', 'ti-ticket', '#6366f1', Drawer::tickets($sla['tickets']['total'], 'Chamados abertos nos últimos ' . $sla['days'] . ' dias que têm prazo de solução.', (string) $sla['total']));
+Drawer::add('sla-met', 'Chamados dentro do prazo', 'ti-circle-check', '#22c55e', Drawer::tickets($sla['tickets']['met'], 'Solucionados no prazo ou ainda abertos sem estourar.', (string) $sla['met']));
+Drawer::add('sla-risk', 'Chamados abertos em risco', 'ti-alert-triangle', '#f59e0b', Drawer::tickets($sla['tickets']['risk'], 'Abertos que já gastaram 80% ou mais do prazo.', (string) $sla['open_risk']));
+Drawer::add('sla-late', 'Chamados fora do prazo', 'ti-flame', '#ef4444', Drawer::tickets($sla['tickets']['breached'], 'Não cumpriram o prazo de solução.', (string) $sla['breached'])
+    . ($entItems ? Drawer::section('Por entidade') . implode('', array_map(fn ($i) => Drawer::item($i[0], $i[1], '', '', '#ef4444'), $entItems)) : ''));
 
 echo "<div class='esc-kpis'>"
-    . Ui::kpi('Cumprimento do ACK', $pct($tot['compliance_ack']), 'todas as hierarquias · janela de cada uma', $compColor($tot['compliance_ack']))
-    . Ui::kpi('Cumprimento da resolução', $pct($tot['compliance_res']), $tot['total'] . ' escalonamento(s) na janela', $compColor($tot['compliance_res']))
-    . Ui::kpi('Tempo médio de ACK', Ui::dur($tot['mtta']), 'MTTA', '#14b8a6')
-    . Ui::kpi('Tempo médio de resolução', Ui::dur($tot['mttr']), 'MTTR', '#6366f1')
+    . Ui::kpi('Cumprimento do ACK', $pct($tot['compliance_ack']), 'todas as hierarquias · janela de cada uma', $compColor($tot['compliance_ack']), 'slo-ack')
+    . Ui::kpi('Cumprimento da resolução', $pct($tot['compliance_res']), $tot['total'] . ' escalonamento(s) na janela', $compColor($tot['compliance_res']), 'slo-res')
+    . Ui::kpi('Tempo médio de ACK', Ui::dur($tot['mtta']), 'MTTA', '#14b8a6', 'slo-mtta')
+    . Ui::kpi('Tempo médio de resolução', Ui::dur($tot['mttr']), 'MTTR', '#6366f1', 'slo-mttr')
     . Ui::kpi('Em risco / estourado agora', (string) count($risk), 'escalonamentos ativos', count($risk) ? '#ef4444' : '#22c55e', 'risk')
-    . Ui::kpi('SLA dos chamados', $pct($sla['compliance']), $sla['total'] . ' chamado(s) com prazo · ' . $sla['days'] . ' dias', $compColor($sla['compliance']), 'sla')
-    . Ui::kpi('Motor (cron)', $h['ok'] ? 'ativo' : 'PARADO', $h['last'] !== '' ? 'último ciclo ' . Ui::dt($h['last']) . ' (' . $h['ms'] . ' ms)' : 'nunca rodou', $h['ok'] ? '#22c55e' : '#ef4444')
+    . Ui::kpi('SLA dos chamados', $pct($sla['compliance']), $sla['total'] . ' chamado(s) com prazo · ' . $sla['days'] . ' dias', $compColor($sla['compliance']), 'sla-total')
+    . Ui::kpi('Motor (cron)', $h['ok'] ? 'ativo' : 'PARADO', $h['last'] !== '' ? 'último ciclo ' . Ui::dt($h['last']) . ' (' . $h['ms'] . ' ms)' : 'nunca rodou', $h['ok'] ? '#22c55e' : '#ef4444', 'cron')
     . '</div>';
 
 // por hierarquia
@@ -85,10 +126,10 @@ echo $hasHist ? $histHtml . '</tbody></table></div></div>' : "<div class='card c
 // SLA dos chamados
 echo "<div class='card mb-3'><div class='card-header'><h3 class='card-title'>SLA dos chamados do GLPI</h3><div class='card-actions'><form method='get' class='d-flex gap-2'>"
     . Ui::select('dias', [7 => '7 dias', 30 => '30 dias', 90 => '90 dias', 180 => '180 dias'], $sla['days'], 'data-autosubmit') . "</form></div></div><div class='card-body'><div class='esc-kpis esc-kpis-sm'>"
-    . Ui::kpi('Com prazo', (string) $sla['total'], 'chamados na janela', '#6366f1')
-    . Ui::kpi('Dentro do prazo', (string) $sla['met'], $pct($sla['compliance']), '#22c55e')
-    . Ui::kpi('Fora do prazo', (string) $sla['breached'], 'estourados', '#ef4444', 'sla')
-    . Ui::kpi('Abertos em risco', (string) $sla['open_risk'], '≥ 80% do prazo gasto', '#f59e0b')
+    . Ui::kpi('Com prazo', (string) $sla['total'], 'chamados na janela', '#6366f1', 'sla-total')
+    . Ui::kpi('Dentro do prazo', (string) $sla['met'], $pct($sla['compliance']), '#22c55e', 'sla-met')
+    . Ui::kpi('Fora do prazo', (string) $sla['breached'], 'estourados', '#ef4444', 'sla-late')
+    . Ui::kpi('Abertos em risco', (string) $sla['open_risk'], '≥ 80% do prazo gasto', '#f59e0b', 'sla-risk')
     . "</div><div class='small text-secondary mt-2'>Lê o prazo de solução (SLA) nativo do GLPI. Para agir antes de estourar, crie na hierarquia uma regra com gatilho de SLA (ex.: escalar ao consumir 80% do prazo).</div></div></div>";
 echo '</div>';
 Menu::footer();

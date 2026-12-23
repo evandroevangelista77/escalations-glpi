@@ -22,7 +22,8 @@ class TicketWatcher
     {
         $every = max(1, Settings::int('scan_minutes') ?: 5);
         $last = Settings::get('last_scan');
-        if ($last !== '' && time() - strtotime($last) < $every * 60) {
+        $since = $last !== '' ? time() - strtotime($last) : PHP_INT_MAX;
+        if ($since >= 0 && $since < $every * 60) {   // hora no futuro (troca de fuso/relógio): ignora e roda
             return 0;
         }
         Settings::set(['last_scan' => date('Y-m-d H:i:s')]);
@@ -108,26 +109,36 @@ class TicketWatcher
         return $n;
     }
 
-    /** O chamado dispara a regra? Devolve o motivo ou null. */
+    /**
+     * O chamado dispara a regra? Devolve o motivo ou null.
+     * Prazo consumido e tempo sem responsável contam em horas úteis do calendário do SLA (ou da entidade, sem SLA):
+     * chamado aberto na sexta 17:01 não escala no fim de semana se o expediente só volta na segunda.
+     */
     private static function trigger(array $rule, array $t): ?string
     {
         $now = time();
         $begin = strtotime((string) $t['date']);
+        $cid = BusinessTime::ticketCalendar($t);
+        $util = $cid > 0 ? ' úteis' : '';
         if ((int) $rule['sla_pct'] > 0 && !empty($t['time_to_resolve'])) {
             $due = strtotime((string) $t['time_to_resolve']);
             if ($due > $begin) {
-                $pct = ($now - $begin) / ($due - $begin) * 100;
+                $pct = (float) BusinessTime::slaPct($t, $now);
                 if ($pct >= (int) $rule['sla_pct']) {
+                    $left = (int) BusinessTime::remaining($t, $now);
                     return $now >= $due
-                        ? 'O prazo de solução (SLA) estourou há ' . Ui::dur($now - $due) . '.'
-                        : 'O chamado já consumiu ' . round($pct) . '% do prazo de solução; restam ' . Ui::dur($due - $now) . '.';
+                        ? 'O prazo de solução (SLA) estourou há ' . Ui::dur(max(abs($left), $cid > 0 ? 0 : $now - $due)) . $util . '.'
+                        : 'O chamado já consumiu ' . round($pct) . '% do prazo de solução; restam ' . Ui::dur($left) . $util . '.';
                 }
             }
         }
-        if ((int) $rule['unassigned_min'] > 0 && $now - $begin >= (int) $rule['unassigned_min'] * 60) {
-            $assigned = countElementsInTable('glpi_tickets_users', ['tickets_id' => $t['id'], 'type' => 2]) + countElementsInTable('glpi_groups_tickets', ['tickets_id' => $t['id'], 'type' => 2]);
-            if (!$assigned) {
-                return 'O chamado está sem responsável atribuído há ' . Ui::dur($now - $begin) . '.';
+        if ((int) $rule['unassigned_min'] > 0) {
+            $waited = BusinessTime::seconds($cid, $begin, $now);
+            if ($waited >= (int) $rule['unassigned_min'] * 60) {
+                $assigned = countElementsInTable('glpi_tickets_users', ['tickets_id' => $t['id'], 'type' => 2]) + countElementsInTable('glpi_groups_tickets', ['tickets_id' => $t['id'], 'type' => 2]);
+                if (!$assigned) {
+                    return 'O chamado está sem responsável atribuído há ' . Ui::dur($waited) . $util . '.';
+                }
             }
         }
         return null;

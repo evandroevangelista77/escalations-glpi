@@ -33,14 +33,59 @@ class Dispatcher
             'date_creation' => $now, 'date_mod' => $now,
         ]);
         $id = (int) $DB->insertId();
-        if ($channel === 'popup') {
-            Log::write($e, 'delivery', ['channel' => 'popup', 'status' => 'ok', 'level' => (int) ($level['position'] ?? 0), 'target_type' => 'user', 'target_id' => $uid,
-                'actor' => 'system', 'message' => 'Pop-up registrado para ' . Ui::userName($uid) . ' (aparece quando o GLPI estiver aberto no navegador dele).',
+        if ($channel === 'popup' || $channel === 'hub') {
+            Log::write($e, 'delivery', ['channel' => $channel, 'status' => 'ok', 'level' => (int) ($level['position'] ?? 0), 'target_type' => 'user', 'target_id' => $uid,
+                'actor' => 'system', 'message' => ($channel === 'hub' ? 'Alerta registrado para o app Mobile Hub de ' . Ui::userName($uid) . ' (aparece quando ele abrir o app).' : 'Pop-up registrado para ' . Ui::userName($uid) . ' (aparece quando o GLPI estiver aberto no navegador dele).'),
                 'detail' => ['delivery' => $id, 'kind' => $kind, 'round' => $round]]);
+            if ($channel === 'hub') {
+                self::pushHub($e, $level, $uid, $kind, $role);
+            }
             return $id;
         }
         self::attempt($id);
         return $id;
+    }
+
+    /**
+     * Notificação push no celular de quem recebeu o alerta do app (Mobile Hub, Web Push). O texto diz o que fazer: quem é escalado
+     * vê "assuma para interromper a escalada" e ao tocar abre o alerta no app; quem só é notificado vê "informativo" e abre os Avisos.
+     * O resultado (aparelhos, enviados, falhas) vai para o log rastreável. Nunca atrapalha a escalada.
+     */
+    private static function pushHub(array $e, ?array $level, int $uid, string $kind, string $role): void
+    {
+        if (!Settings::bool('hub_push') || !class_exists(\GlpiPlugin\Mobilehub\Push::class) || !\Plugin::isPluginActive('mobilehub')) {
+            return;
+        }
+        try {
+            $c = Message::context($e, $level, $kind);
+            $sev = $c['sev'];
+            $lv = Ui::levelLabel((int) $c['pos'], (string) ($level['name'] ?? ''));
+            $act = $role === 'act' && $kind === 'level' && Perms::can('ack', $e, $uid);
+            $left = $c['timing']['ack_left'];
+            $ack = $e['acked_at'] || $left === null ? '' : ($left < 0 ? 'ACK estourado há ' . Ui::dur(-$left) : 'restam ' . Ui::dur($left) . ' para o ACK');
+            [$base, $slo] = array_pad(explode(':', $kind, 2), 2, '');
+            $body = match (true) {
+                $base === 'slo_breach' => 'SLO de ' . ($slo === 'resolve' ? 'resolução' : 'ACK') . ' estourado',
+                $base === 'slo_warn'   => 'SLO de ' . ($slo === 'resolve' ? 'resolução' : 'ACK') . ' em risco',
+                $base === 'exhausted'  => 'A cadeia esgotou sem ACK',
+                $act                   => $lv . ($ack !== '' ? ' — ' . $ack : '') . '. Assuma para interromper a escalada.',
+                default                => 'Informativo · ' . $lv . '. Você só é notificado; nenhuma ação sua é necessária.',
+            };
+            $app = \GlpiPlugin\Mobilehub\Hub::url('/plugins/mobilehub/app/index.html');
+            $payload = ['title' => mb_substr('[' . mb_strtoupper($sev[0]) . '] ' . $e['title'], 0, 110), 'body' => $body, 'url' => $app . ($act ? '#/aprovar/escalations%3A' . (int) $e['id'] : '#/avisos'),
+                'tag' => 'esc-' . (int) $e['id'], 'requireInteraction' => $act && (int) $e['severity'] >= 4, 'ts' => time(), 'esc' => (int) $e['id']];
+            $r = \GlpiPlugin\Mobilehub\Push::notify($uid, $payload, ['ttl' => 3600, 'urgency' => $act && (int) $e['severity'] >= 4 ? 'high' : 'normal', 'topic' => 'esc-' . (int) $e['id']]);
+            $who = Ui::userName($uid);
+            [$status, $msg] = match (true) {
+                $r['sent'] > 0    => ['ok', 'Push enviado ao celular de ' . $who . ' (' . $r['sent'] . ' de ' . $r['devices'] . ' aparelho(s)).'],
+                $r['devices'] === 0 => ['info', $who . ' não tem aparelho com notificações ativadas; o alerta fica no app para quando ele abrir.'],
+                default           => ['fail', 'Push não entregue a ' . $who . ': ' . implode('; ', array_slice($r['errors'], 0, 2))],
+            };
+            Log::write($e, 'hub_push', ['channel' => 'hub', 'status' => $status, 'level' => (int) ($level['position'] ?? 0), 'target_type' => 'user', 'target_id' => $uid, 'actor' => 'system', 'message' => $msg,
+                'detail' => ['devices' => $r['devices'], 'sent' => $r['sent'], 'failed' => $r['failed'], 'removed' => $r['removed'], 'kind' => $kind]]);
+        } catch (Throwable $t) {
+            Log::file('pushHub ' . $e['trace_id'] . ': ' . $t->getMessage());
+        }
     }
 
     /** Uma tentativa de envio de um registro. Atualiza o registro e grava o log. */
@@ -147,7 +192,11 @@ class Dispatcher
             return;
         }
         Bridge::notify($e, [$owner], ($kind === 'exhausted' ? 'Cadeia esgotada: ' : 'SLO: ') . $e['title'], 'Aviso ao responsável pela hierarquia (' . $kind . ').', 'danger');
-        foreach (Settings::channels(Settings::get('owner_channels')) as $ch) {
+        $channels = Settings::channels(Settings::get('owner_channels'));
+        if (in_array('popup', $channels, true) && !in_array('hub', $channels, true) && Channels::enabled('hub') && Settings::bool('hub_with_popup')) {
+            $channels[] = 'hub'; // o dono também vê o aviso de SLO no app
+        }
+        foreach ($channels as $ch) {
             self::deliver($e, null, $ch, $ch === 'teams' ? 0 : $owner, 0, $kind);
         }
     }
@@ -174,12 +223,12 @@ class Dispatcher
      * Pop-ups pendentes do usuário (o navegador consulta de tempos em tempos). Na primeira vez que aparecem, o log registra
      * "Pop-up exibido" com o atraso desde o envio. Pop-up de ACK some quando alguém assume; os de SLO ficam até "Ciente".
      */
-    public static function pending(int $uid, int $limit = 5): array
+    public static function pending(int $uid, int $limit = 5, string $channel = 'popup'): array
     {
         global $DB;
         $now = date('Y-m-d H:i:s');
         $out = [];
-        foreach ($DB->request(['FROM' => Escalation::DELIVERIES, 'WHERE' => ['users_id' => $uid, 'channel' => 'popup', 'status' => ['queued', 'shown']], 'ORDER' => ['id'], 'LIMIT' => 40]) as $d) {
+        foreach ($DB->request(['FROM' => Escalation::DELIVERIES, 'WHERE' => ['users_id' => $uid, 'channel' => $channel === 'hub' ? 'hub' : 'popup', 'status' => ['queued', 'shown']], 'ORDER' => ['id'], 'LIMIT' => 40]) as $d) {
             if ($d['snooze_until'] && $d['snooze_until'] > $now) {
                 continue;
             }
@@ -195,8 +244,8 @@ class Dispatcher
             if ($d['status'] === 'queued') {
                 $DB->update(Escalation::DELIVERIES, ['status' => 'shown', 'shown_at' => $now, 'date_mod' => $now], ['id' => $d['id']]);
                 $lag = time() - strtotime((string) $d['date_creation']);
-                Log::write($e, 'popup_shown', ['channel' => 'popup', 'status' => 'ok', 'level' => (int) $d['level'], 'users_id' => $uid, 'target_type' => 'user', 'target_id' => $uid, 'actor' => 'user',
-                    'message' => 'Pop-up exibido para ' . Ui::userName($uid) . ' após ' . Ui::dur($lag) . ' na fila.', 'detail' => ['delivery' => (int) $d['id'], 'lag_s' => $lag]]);
+                Log::write($e, $channel === 'hub' ? 'hub_shown' : 'popup_shown', ['channel' => $channel === 'hub' ? 'hub' : 'popup', 'status' => 'ok', 'level' => (int) $d['level'], 'users_id' => $uid, 'target_type' => 'user', 'target_id' => $uid, 'actor' => 'user',
+                    'message' => ($channel === 'hub' ? 'Alerta exibido no app Mobile Hub de ' : 'Pop-up exibido para ') . Ui::userName($uid) . ' após ' . Ui::dur($lag) . ' na fila.', 'detail' => ['delivery' => (int) $d['id'], 'lag_s' => $lag]]);
             }
             $out[] = Message::popup($e, $d);
             if (count($out) >= $limit) {
@@ -210,6 +259,6 @@ class Dispatcher
     public static function dismiss(int $deliveryId, int $uid): void
     {
         global $DB;
-        $DB->update(Escalation::DELIVERIES, ['status' => 'acked', 'date_mod' => date('Y-m-d H:i:s')], ['id' => $deliveryId, 'users_id' => $uid, 'channel' => 'popup']);
+        $DB->update(Escalation::DELIVERIES, ['status' => 'acked', 'date_mod' => date('Y-m-d H:i:s')], ['id' => $deliveryId, 'users_id' => $uid, 'channel' => ['popup', 'hub']]);
     }
 }

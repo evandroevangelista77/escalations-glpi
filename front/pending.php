@@ -18,12 +18,15 @@ if ($uid <= 0) {
     echo json_encode(['disabled' => true]);
     return;
 }
-if (!Escalation::canView() || !Settings::bool('popup_enabled')) {
+// escalonamentos: só para quem tem o direito e com o pop-up ligado; avisos dos plugins: qualquer usuário logado
+$esc = Escalation::canView() && Settings::bool('popup_enabled');
+$notices = \GlpiPlugin\Escalations\Notice::enabled();
+if (!$esc && !$notices) {
     echo json_encode(['disabled' => true]);
     return;
 }
 echo json_encode([
     'interval' => Settings::pollSeconds(),
     'sound'    => Settings::bool('popup_sound'),
-    'items'    => Dispatcher::pending($uid, 5),
+    'items'    => array_merge($esc ? Dispatcher::pending($uid, 5) : [], $notices ? \GlpiPlugin\Escalations\Notice::pending($uid, 5) : []),
 ], JSON_UNESCAPED_UNICODE);

@@ -14,7 +14,7 @@ use Glpi\Plugin\Hooks;
 use GlpiPlugin\Escalations\Escalation;
 use GlpiPlugin\Escalations\Menu;
 
-define('PLUGIN_ESCALATIONS_VERSION', '0.4.0');
+define('PLUGIN_ESCALATIONS_VERSION', '0.5.2');
 define('PLUGIN_ESCALATIONS_MIN_GLPI', '11.0.0');
 define('PLUGIN_ESCALATIONS_MAX_GLPI', '12.0.99');
 
@@ -52,7 +52,7 @@ function plugin_init_escalations(): void
 /** Seção "Escalations" no menu lateral, depois do Customer 360 (ou do CRM, RH, Financeiro...). */
 function plugin_escalations_redefine_menus(array $menu): array
 {
-    $content = Menu::content();
+    $content = Menu::sideContent();
     unset($menu[Menu::SECTOR]);
     if (!$content) {
         return $menu;

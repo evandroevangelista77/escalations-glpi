@@ -49,7 +49,7 @@ if ($mode === 'setup') {
     $pid = Policy::save(['name' => '[Render ESC] NOC', 'area' => 'Render', 'is_active' => 1, 'users_id_owner' => $uid, 'ack_slo_min' => 10, 'resolve_slo_min' => 60, 'slo_target' => 95]);
     Policy::saveLevel($pid, ['name' => 'N1 Operação', 'wait_min' => 5, 'channels' => ['popup', 'email'], 'users' => [$uid]]);
     Policy::saveLevel($pid, ['name' => 'N2 Gerência', 'wait_min' => 10, 'channels' => ['popup'], 'users' => [$uid], 'supervisor' => 1]);
-    Policy::saveRule($pid, ['name' => 'Render', 'source' => 'any', 'severity_min' => 1, 'sla_pct' => 80, 'is_active' => 1]);
+    Policy::saveRule($pid, ['name' => 'Render', 'source' => 'any', 'match_text' => '[Render ESC]', 'severity_min' => 1, 'sla_pct' => 80, 'is_active' => 1]);
     [$eid] = Escalation::open(['policies_id' => $pid, 'source' => 'manual', 'source_ref' => 'render', 'title' => '[Render ESC] Link principal fora', 'summary' => "Primeira linha\nSegunda linha",
         'severity' => 5, 'facts' => ['Cliente' => 'ACME', 'Abrir' => 'https://example.com/x'], 'actor' => 'system']);
     file_put_contents($state, json_encode(['pid' => $pid, 'eid' => $eid]));
@@ -80,10 +80,13 @@ foreach ($argv as $a) { // --eid=N e --pid=N apontam para registros existentes (
     if (str_starts_with($a, '--pid=')) {
         $s['pid'] = (int) substr($a, 6);
     }
+    if (str_starts_with($a, '--kpi=')) {
+        $s['kpi'] = (int) substr($a, 6);
+    }
 }
 $pages = [
     'painel' => ['/front/painel.php', []], 'escalonamentos' => ['/front/escalonamentos.php', []], 'escalonamento' => ['/front/escalonamento.php', ['id' => $s['eid']]],
-    'novo' => ['/front/escalonamento.php', ['novo' => 1]], 'slo' => ['/front/slo.php', []], 'gaps' => ['/front/gaps.php', ['policy' => $s['pid']]], 'logs' => ['/front/logs.php', []], 'outbox' => ['/front/outbox.php', []], 'permissoes' => ['/front/permissoes.php', []],
+    'novo' => ['/front/escalonamento.php', ['novo' => 1]], 'slo' => ['/front/slo.php', []], 'kpis' => ['/front/kpis.php', []], 'kpi-novo' => ['/front/kpi.php', ['novo' => 1]], 'kpi' => ['/front/kpi.php', ['id' => $s['kpi'] ?? 1]], 'gaps' => ['/front/gaps.php', ['policy' => $s['pid']]], 'logs' => ['/front/logs.php', []], 'outbox' => ['/front/outbox.php', []], 'permissoes' => ['/front/permissoes.php', []],
     'hierarquias' => ['/front/hierarquias.php', []], 'hierarquia' => ['/front/hierarquia.php', ['id' => $s['pid']]], 'hierarquia-nova' => ['/front/hierarquia.php', []], 'config' => ['/front/config.php', []],
 ];
 $pageKey = $argv[2] ?? '';
@@ -124,6 +127,21 @@ $ok = !$warnings && strlen($html) > 2000 && !preg_match('/Fatal error|Stack trac
 echo ($ok ? 'OK   ' : 'FALHA') . " $pageKey (" . strlen($html) . " bytes)\n";
 foreach (array_slice($warnings, 0, 6) as $w) {
     echo "       $w\n";
+}
+// padrão OAK: todo cartão de indicador abre a gaveta, e toda gaveta chamada existe
+preg_match_all("/<(?:button|div)[^>]*class='esc-kpi(?: esc-click)?'[^>]*>/", $html, $cards);
+preg_match_all("/data-drawer='([^']+)'/", $html, $used);
+$missing = count(array_filter($cards[0], fn ($c) => !str_contains($c, 'data-drawer=')));
+preg_match_all("/data-chart='([^']+)'/", $html, $ch);
+foreach ($ch[1] as $json) {
+    $used[1] = array_merge($used[1], json_decode(htmlspecialchars_decode($json, ENT_QUOTES), true)['drawers'] ?? []);
+}
+$orphans = array_filter(array_unique($used[1]), fn ($k) => !str_contains($html, "<template id='dr-$k'"));
+if ($missing || $orphans) {
+    $ok = false;
+    echo "FALHA $pageKey: $missing cartão(ões) sem gaveta; gavetas sem conteúdo: " . implode(', ', $orphans) . "\n";
+} else {
+    echo '     ' . count($cards[0]) . " cartão(ões), todos com gaveta\n";
 }
 if ($save) {
     file_put_contents("$save/$pageKey.html", $html);

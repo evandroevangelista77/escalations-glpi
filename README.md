@@ -4,16 +4,17 @@
 
 Escalonamento de áreas por **chamados** (SLA do GLPI), **eventos** (webhook do Zabbix e outros), com hierarquia de níveis, avisos por **e-mail** (com o histórico das escaladas), **pop-up no GLPI**, **Teams** e **WhatsApp**, ACK que interrompe a cadeia, **logs rastreáveis** e monitoramento de **SLO/SLA**.
 
-Chave/pasta: `escalations` · namespace `GlpiPlugin\Escalations` · tabelas `glpi_plugin_escalations_*` · versão 0.4.0.
+Chave/pasta: `escalations` · namespace `GlpiPlugin\Escalations` · tabelas `glpi_plugin_escalations_*` · versão 0.5.2.
 
 ## O que faz
 
 | Recurso | Como |
 |---|---|
-| Hierarquia | Níveis N1 → N2 → … com alvos (usuário, grupo, gestores do grupo, gestor de quem já foi acionado), tempo para subir e canais por nível. Regras dizem quando ela vale (origem, severidade, entidade, categoria, texto). |
+| Hierarquia | Níveis N1 → N2 → … com alvos (usuário, grupo, gestores do grupo, gestor de quem já foi acionado, quem o plugin de origem indicar — `users` em `Api::escalate`), tempo para subir e canais por nível. Regras dizem quando ela vale (origem, severidade, entidade, categoria, texto). |
 | Fontes | **Chamado**: ao consumir X% do prazo de solução (SLA) ou sem responsável há N min. **Problema, mudança, projeto e tarefa de projeto** do GLPI: ao consumir X% do prazo. **Item de plugin**: via `Api` (abaixo). **Evento**: `front/webhook.php` (token). **Manual**: botão "Escalar agora". |
 | E-mail | HTML com severidade, resumo, contexto, prazos de ACK/resolução, **histórico das escaladas anteriores**, próximo passo e botões Assumir / Abrir no GLPI. Assunto, abertura e rodapé editáveis. |
 | Pop-up | `public/js/escalations.js` consulta `front/pending.php` a cada ~20 s; modal em destaque com histórico e botões Assumir / Abrir ficha / Adiar; alerta sonoro; fica até o ACK. |
+| App Mobile Hub | O alerta também vai para o app de celular (plugin **Mobile Hub**, opcional e não incluído aqui): canal `hub`, espelhado de todo nível que usa pop-up (Configurações → App Mobile Hub). Quem é **escalado** vê o pedido de ACK em *Pendências* e assume, resolve ou adia pelo app; quem só é **notificado** e os avisos de SLO aparecem em *Avisos*. Mesmas permissões do GLPI; cada alerta exibido e cada ação ficam no log rastreável. Com o **Web Push** do Mobile Hub (Configurações → App Mobile Hub), o celular também recebe a **notificação push** com o app fechado; o resultado de cada envio aparece no log ("Push no celular"). |
 | Teams | Cartão adaptável via webhook do Workflows (Power Automate). |
 | WhatsApp | **Meta Cloud API** (com modelo aprovado ou texto livre) **ou gateway próprio** (Evolution, Z-API, WPPConnect…: URL + cabeçalho + corpo JSON com `{to}` e `{text}`). Resposta `ACK 123` assume pelo WhatsApp (`front/inbound.php`, assinatura validada). |
 | ACK / ciclo | Aguardando ACK → Reconhecido → Resolvido / Cancelado. ACK, resolver e silenciar interrompem a escalada. Evento recuperado e chamado solucionado encerram sozinhos. Repetições do mesmo evento são agrupadas (deduplicação). |
@@ -23,6 +24,7 @@ Chave/pasta: `escalations` · namespace `GlpiPlugin\Escalations` · tabelas `glp
 | Falhas | Cada envio tem até N tentativas (espera 1, 5, 15 min) e, falhando em definitivo, aciona o **canal reserva**. |
 | Logs rastreáveis | Código de rastreio `ESC-AAMMDD-XXXXX` em todas as mensagens. Cada ação é uma linha numerada por rastreio, **encadeada por hash**: edição ou exclusão no banco é detectada (botão "Verificar integridade"). Segredos nunca entram no log. Filtros, gaveta com detalhe e exportação CSV. |
 | SLO | Por hierarquia: SLO de ACK e de resolução, meta (%), janela (dias), alerta (% do prazo). Alerta e estouro avisam o dono da hierarquia. Painel com cumprimento, MTTA/MTTR, **orçamento de erro**, **burn rate de 24 h**, tendência diária. |
+| KPIs | Aba **KPIs**: indicadores **automáticos** (SLO de ACK e resolução, MTTA, MTTR, atrasos, passou do N1, cadeia esgotada, falhas, reincidência, SLA dos chamados, volume) e **manuais** (lançados por mês), com meta, margem, desvio e desvio %, gráficos de 6 e 12 meses, todos os casos fora do prazo, tratativas (causa, plano, responsável, prazo) e **PDF executivo** com logotipo opcional (`public/img/logo.png`). Direito SLO/gaps para ver; Administrar para definir; o responsável do KPI lança valores e tratativas. |
 | SLA | Lê o prazo de solução (SLA) nativo dos chamados: cumprido, estourado, abertos em risco, estouros por entidade. |
 | Saúde do motor | Banner vermelho em todas as telas se o cron não roda há mais de 3 min. |
 
@@ -75,19 +77,19 @@ sudo -u www-data env GLPI_ROOT=/var/www/glpi php plugins/escalations/tests/smoke
 
 Cria registros `[Teste ESC]`, valida hierarquia, abertura, deduplicação, subida de nível, ACK, SLO, cadeia de logs (inclusive detecção de adulteração) e webhook, e limpa tudo.
 
-`tests/render.php` renderiza as 11 telas por CLI com sessão simulada (`setup`, `page <tela>`, `teardown`) e acusa qualquer erro PHP.
+`tests/render.php` renderiza as 16 telas por CLI com sessão simulada (`setup`, `page <tela>`, `teardown`) e acusa qualquer erro PHP.
 
 ## Situação
 
-- Versão **0.4.0**, testada no **GLPI 12.0** (teste funcional de 40+ verificações, renderização das telas por CLI e chamadas reais ao webhook). **Ainda não testada no GLPI 11** (declara compatibilidade 11.0 a 12.0.x).
-- **Origens ativas por padrão: só o que nasce no GLPI** (chamados, problemas, mudanças, projetos e tarefas de projeto, mais o escalonamento manual). O webhook de eventos e a API para outros plugins vêm **desligados**; ligue em **Configurações → Origens ativas**.
+- Versão **0.5.2**. No **GLPI 12** as telas foram conferidas no navegador; no **GLPI 11**, instalação e telas por linha de comando.
+- **Origens ativas por padrão: só o que nasce no GLPI.** O webhook de eventos e a API para outros plugins vêm **desligados**; ligue em **Configurações → Origens ativas**. Os avisos em pop-up da API (`Api::notify`) vêm ligados.
 - `webhook.php` e `inbound.php` ficam fora do login registrando-os no firewall (`Firewall::addPluginStrategyForLegacyScripts` + `SessionManager::registerPluginStatelessPath`, em `setup.php`). No GLPI 12 a variável `$SECURITY_STRATEGY` **não** vale para plugins.
-- Envio real de e-mail, Teams e WhatsApp depende de você configurar cada canal; use o **modo simulação** para testar sem enviar nada.
+- Envio real de e-mail, Teams e WhatsApp ainda não foi testado; use o **modo simulação** antes.
 
 ## Pendências e pontos a conferir
 - Resposta do WhatsApp só no provedor Meta; o gateway próprio só envia.
 - Janela de 24 h da Meta: fora dela só vale modelo aprovado (campo "Modelo").
 - Teams: o cartão foi montado para o webhook do Workflows; conferir no canal real.
-- Fora do escopo atual: **plantão com escala** (o alvo `oncall` está reservado), ACK por link de e-mail sem login, ACK por aplicativo móvel, relatório executivo em PDF e Wazuh como fonte de eventos.
+- Fora do escopo atual: **plantão com escala**, ACK por link de e-mail sem login e Wazuh como fonte de eventos.
 - A ponte com o plugin **Avisos** (sino do GLPI), que é opcional, está desligada por padrão (Configurações → Motor).
 - E-mail com anexo/inline (logo) não incluído; o cabeçalho usa só cor da severidade.

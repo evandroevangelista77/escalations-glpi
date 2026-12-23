@@ -18,6 +18,7 @@ class Policy
     public const CHANNELS = [
         'email'    => ['E-mail', 'ti-mail'],
         'popup'    => ['Pop-up no GLPI', 'ti-bell-ringing'],
+        'hub'      => ['App Mobile Hub', 'ti-device-mobile'],
         'teams'    => ['Teams', 'ti-brand-teams'],
         'whatsapp' => ['WhatsApp', 'ti-brand-whatsapp'],
     ];
@@ -27,6 +28,7 @@ class Policy
         'group'      => 'Todos do grupo',
         'groupmgr'   => 'Gestores do grupo',
         'supervisor' => 'Gestor de quem já foi acionado / do responsável do chamado',
+        'source'     => 'Quem o plugin de origem indicar',
         'oncall'     => 'Plantão (reservado para a v0.2)',
     ];
 
@@ -115,6 +117,7 @@ class Policy
                 'group'      => 'Grupo ' . ($groups[$id] ?? ('#' . $id)),
                 'groupmgr'   => 'Gestores de ' . ($groups[$id] ?? ('#' . $id)),
                 'supervisor' => 'Gestor do responsável',
+                'source'     => 'Indicados pelo plugin de origem',
                 default      => 'Plantão',
             };
             $names[] = ($t['role'] ?? 'act') === 'notify' ? $name . ' (só notifica)' : $name;
@@ -187,12 +190,13 @@ class Policy
         $groups = array_filter(array_map('intval', (array) ($in['groups'] ?? [])));
         $mgrs = array_filter(array_map('intval', (array) ($in['groupmgrs'] ?? [])));
         $super = !empty($in['supervisor']);
+        $origin = !empty($in['from_source']);
         // "somente notificado": recebe os avisos mas não age; quem está nas duas listas fica como escalado
         $nUsers = array_diff(array_filter(array_map('intval', (array) ($in['users_notify'] ?? []))), $users);
         $nGroups = array_diff(array_filter(array_map('intval', (array) ($in['groups_notify'] ?? []))), $groups);
         $nMgrs = array_diff(array_filter(array_map('intval', (array) ($in['groupmgrs_notify'] ?? []))), $mgrs);
         $nSuper = !empty($in['supervisor_notify']) && !$super;
-        if (!$users && !$groups && !$mgrs && !$super && !$nUsers && !$nGroups && !$nMgrs && !$nSuper) {
+        if (!$users && !$groups && !$mgrs && !$super && !$origin && !$nUsers && !$nGroups && !$nMgrs && !$nSuper) {
             throw new RuntimeException('Escolha quem será acionado neste nível (usuário, grupo ou gestor).', 422);
         }
         $max = 0;
@@ -224,6 +228,9 @@ class Policy
         }
         foreach ($mgrs as $g) {
             $DB->insert(self::TARGETS, ['levels_id' => $levelId, 'type' => 'groupmgr', 'items_id' => $g]);
+        }
+        if ($origin) {
+            $DB->insert(self::TARGETS, ['levels_id' => $levelId, 'type' => 'source', 'items_id' => 0]);
         }
         if ($super) {
             $DB->insert(self::TARGETS, ['levels_id' => $levelId, 'type' => 'supervisor', 'items_id' => 0]);

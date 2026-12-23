@@ -87,6 +87,9 @@ class Engine
         $roles = self::recipientRoles($e, $level);
         $users = array_keys($roles);
         $channels = $level['channel_list'];
+        if (in_array('popup', $channels, true) && !in_array('hub', $channels, true) && Channels::enabled('hub') && Settings::bool('hub_with_popup')) {
+            $channels[] = 'hub'; // quem recebe o pop-up recebe também o alerta no app Mobile Hub
+        }
         if (!$users) {
             Log::write($e, 'no_recipient', ['level' => (int) $level['position'], 'status' => 'warn',
                 'message' => 'Nenhum usuário ativo encontrado nos alvos do nível N' . $level['position'] . '; seguindo para o próximo nível agora.']);
@@ -221,8 +224,12 @@ class Engine
                     }
                     $put($members, $role);
                     break;
+                case 'source': // pessoas que o plugin de origem mandou junto com o item
+                    $put(explode(',', (string) ($e['source_users'] ?? '')), $role);
+                    break;
                 case 'supervisor':
-                    $put(self::supervisorsOf(self::baseUsers($e, (int) $level['position'])), $role);
+                    // sem gestor cadastrado, vale o reserva indicado pelo plugin de origem
+                    $put(self::supervisorsOf(self::baseUsers($e, (int) $level['position'])) ?: explode(',', (string) ($e['source_fallback'] ?? '')), $role);
                     break;
                 default: // plantão: v0.2
                     break;

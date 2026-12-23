@@ -21,7 +21,7 @@ class Gaps
             $where['policies_id'] = $policy;
         }
         $d = ['days' => $days, 'total' => 0, 'reached' => [], 'acked_at' => [], 'ack_sum' => [], 'ack_n' => [], 'exhausted' => 0, 'no_ack_resolved' => 0, 'heat' => [], 'people' => [],
-            'channels' => [], 'noise' => [], 'ignored' => [], 'causes' => [], 'escalate_wait' => [], 'ack_breaches' => 0, 'rows' => []];
+            'channels' => [], 'noise' => [], 'ignored' => [], 'causes' => [], 'escalate_wait' => [], 'ack_breaches' => 0, 'rows' => [], 'exhausted_ids' => [], 'cause_of' => []];
         $ids = [];
         $byPolicy = [];
         foreach ($DB->request(['FROM' => Escalation::TABLE, 'WHERE' => $where, 'ORDER' => ['opened_at'], 'LIMIT' => 20000]) as $e) {
@@ -69,6 +69,7 @@ class Gaps
                 switch ($l['event']) {
                     case 'exhausted':
                         $d['exhausted']++;
+                        $d['exhausted_ids'][(int) $l['escalations_id']] = true;
                         break;
                     case 'escalate':
                         $det = json_decode((string) $l['detail'], true) ?: [];
@@ -144,6 +145,7 @@ class Gaps
                 : (isset($failed[$id]) ? 'Canal de envio falhou'
                 : ($wait > 0 && $slo > 0 && $wait >= $slo ? 'Espera do N1 maior que o SLO de ACK (configuração)' : 'Ninguém assumiu a tempo'));
             $d['causes'][$cause] = ($d['causes'][$cause] ?? 0) + 1;
+            $d['cause_of'][$id] = $cause;
         }
         arsort($d['causes']);
         return $d;

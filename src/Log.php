@@ -23,6 +23,8 @@ class Log
         'level_start'  => 'Nível iniciado',
         'delivery'     => 'Envio',
         'popup_shown'  => 'Pop-up exibido',
+        'hub_shown'    => 'Exibido no app',
+        'hub_push'     => 'Push no celular',
         'retry'        => 'Nova tentativa',
         'fallback'     => 'Canal reserva',
         'escalate'     => 'Subiu de nível',

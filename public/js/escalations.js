@@ -100,6 +100,7 @@
     }
 
     function build(item) {
+        if (item.notice) return buildNotice(item);
         const el = document.createElement('div');
         const isSlo = !item.can_ack;
         el.className = 'esc-pop';
@@ -119,6 +120,24 @@
               <button type="button" class="btn btn-outline-secondary" data-act="${item.can_ack ? 'snooze' : 'dismiss'}">${item.can_ack ? '<i class="ti ti-clock-pause me-1"></i>Adiar' : '<i class="ti ti-check me-1"></i>Ciente'}</button>
               <button type="button" class="btn btn-icon btn-ghost-secondary ms-auto" data-act="mute" title="Silenciar o som neste navegador"><i class="ti ${isMuted() ? 'ti-volume-off' : 'ti-volume'}"></i></button>
             </div>`;
+        return el;
+    }
+
+    // aviso de plugin (sem ACK): rótulo, título, texto, "Abrir" e "Ciente"
+    function buildNotice(item) {
+        const el = document.createElement('div');
+        el.className = 'esc-pop esc-notice';
+        el.style.setProperty('--c', item.color);
+        el.dataset.delivery = item.id;
+        el.dataset.notice = String(item.id).replace(/^n/, '');
+        el.innerHTML = `<div class="esc-pop-head"><i class="ti ti-bell"></i><div><div class="k">${esc(item.label)}</div><div class="r">há ${esc(item.age)}</div></div></div>
+            <div class="esc-pop-body"><h3>${esc(item.title)}</h3>${item.summary ? `<p>${esc(item.summary)}</p>` : ''}<div class="esc-pop-msg" hidden></div></div>
+            <div class="esc-pop-actions">
+              ${item.url ? `<a class="btn btn-primary" href="${esc(item.url)}" data-open-notice><i class="ti ti-external-link me-1"></i>Abrir</a>` : ''}
+              <button type="button" class="btn btn-outline-secondary" data-act="notice_read"><i class="ti ti-check me-1"></i>Ciente</button>
+            </div>`;
+        // abrir o item também marca como lido
+        el.querySelector('[data-open-notice]')?.addEventListener('click', () => { post({do: 'notice_read', notice: el.dataset.notice}); });
         return el;
     }
 
@@ -142,7 +161,7 @@
             return;
         }
         btn.disabled = true;
-        const data = await post(act === 'ack' ? {do: 'ack', id: card.dataset.esc} : {do: act, delivery: card.dataset.delivery});
+        const data = await post(act === 'ack' ? {do: 'ack', id: card.dataset.esc} : (act === 'notice_read' ? {do: 'notice_read', notice: card.dataset.notice} : {do: act, delivery: card.dataset.delivery}));
         const msg = card.querySelector('.esc-pop-msg');
         if (data.ok) {
             msg.hidden = false;

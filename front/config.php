@@ -63,7 +63,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             foreach (['mail_subject', 'mail_intro', 'mail_intro_notify', 'mail_footer', 'wa_meta_phone_id', 'wa_meta_template', 'wa_meta_lang', 'wa_webhook_url', 'wa_webhook_body', 'wa_cc'] as $k) {
                 $in[$k] = trim((string) ($_POST[$k] ?? ''));
             }
-            foreach (['mail_enabled', 'popup_enabled', 'popup_sound', 'teams_enabled', 'wa_ack_reply', 'avisos_bridge', 'outbox'] as $k) {
+            foreach (['mail_enabled', 'popup_enabled', 'notices_enabled', 'popup_sound', 'teams_enabled', 'wa_ack_reply', 'avisos_bridge', 'outbox', 'hub_enabled', 'hub_with_popup', 'hub_push'] as $k) {
                 $in[$k] = !empty($_POST[$k]) ? '1' : '0';
             }
             $wa = (string) ($_POST['wa_provider'] ?? 'off');
@@ -149,9 +149,19 @@ echo "<div class='card mb-3'><div class='card-header'><h3 class='card-title'><i 
     . Ui::field('Rodapé', "<textarea class='form-control' name='mail_footer' rows='2'>" . Ui::e(Settings::get('mail_footer')) . '</textarea>', 'col-md-12')
     . "</div><div class='small text-secondary mt-2'>O corpo do e-mail traz: severidade e resumo, contexto, prazos de ACK e resolução, o histórico das escaladas anteriores (quem foi acionado, por qual canal, quando e se chegou), o próximo passo e os botões Assumir e Abrir no GLPI.</div></div></div>";
 
+// App Mobile Hub
+$hubActive = Plugin::isPluginActive('mobilehub');
+echo "<div class='card mb-3'><div class='card-header'><h3 class='card-title'><i class='ti ti-device-mobile me-1'></i>App Mobile Hub</h3></div><div class='card-body'><div class='row g-3'>"
+    . "<div class='col-md-4'>" . $chk('hub_enabled', 'Enviar alertas para o app Mobile Hub') . $chk('hub_with_popup', 'Todo nível com pop-up também avisa o app') . $chk('hub_push', 'Também enviar notificação push ao celular (app fechado)') . '</div>'
+    . "<div class='col-md-8'><div>" . $ok($hubActive, 'Plugin Mobile Hub ativo', 'Plugin Mobile Hub não está ativo') . '</div>'
+    . "<div class='small text-secondary mt-1'>O alerta aparece no app (aba Pendências para quem é escalado, Avisos para quem só é notificado e para os avisos de SLO). Quem tem permissão assume (ACK), resolve ou adia direto pelo app. "
+    . 'Também dá para marcar “App Mobile Hub” como canal de um nível específico em Hierarquias.'
+    . "<div class='mt-2'>Push: " . (class_exists('GlpiPlugin\\Mobilehub\\Push') ? Ui::badge(\GlpiPlugin\Mobilehub\Push::deviceCount() . ' aparelho(s) com notificações ativadas', \GlpiPlugin\Mobilehub\Push::deviceCount() ? '#22c55e' : '#94a3b8', 'ti-device-mobile') : Ui::badge('Mobile Hub sem suporte a push', '#f59e0b'))
+    . ' <span class="text-secondary">Cada pessoa ativa em Minha conta, dentro do app. Exige o GLPI em HTTPS (e, no iPhone, o app instalado na tela inicial).</span></div></div></div></div></div>';
+
 // pop-up
 echo "<div class='card mb-3'><div class='card-header'><h3 class='card-title'><i class='ti ti-bell-ringing me-1'></i>Pop-up no GLPI</h3></div><div class='card-body'><div class='row g-3'>"
-    . "<div class='col-md-4'>" . $chk('popup_enabled', 'Mostrar pop-up de escalonamento') . $chk('popup_sound', 'Tocar alerta sonoro') . '</div>'
+    . "<div class='col-md-4'>" . $chk('popup_enabled', 'Mostrar pop-up de escalonamento') . $chk('notices_enabled', 'Avisos dos plugins em pop-up (ex.: ideias do Portal para o VMO)') . $chk('popup_sound', 'Tocar alerta sonoro') . '</div>'
     . Ui::field('Consultar a cada (segundos)', $f('poll_seconds', 'number', "min='10' max='300'"), 'col-md-4', 'Quanto menor, mais rápido aparece e mais requisições.')
     . Ui::field('“Adiar” esconde por (minutos)', $f('snooze_min', 'number', "min='1' max='240'"), 'col-md-4')
     . "</div><div class='small text-secondary mt-2'>O pop-up só aparece para quem está com o GLPI aberto no navegador. Por isso e-mail, Teams e WhatsApp seguem em paralelo.</div></div></div>";

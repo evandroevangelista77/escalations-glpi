@@ -42,6 +42,12 @@ foreach ($failed as $d) {
 }
 Drawer::add('fail', 'Falhas de entrega (24 h)', 'ti-mail-exclamation', '#ef4444', Drawer::list($failItems, 'Envios que esgotaram as tentativas. O canal reserva foi acionado quando configurado.', 'Falhas', (string) count($failed), 'Nenhuma falha nas últimas 24 horas.'));
 
+$mttaItems = [];
+foreach ($policies as $s) {
+    $mttaItems[] = [$s['policy']['name'], $s['acked'] . ' ACK(s) em ' . $s['total'] . ' escalonamento(s) · janela de ' . $s['days'] . ' dias', Ui::e(Ui::dur($s['mtta'])), Menu::url('/front/hierarquia.php?id=' . (int) $s['policy']['id']), '#14b8a6'];
+}
+Drawer::add('mtta', 'Tempo médio de ACK', 'ti-clock', '#14b8a6', Drawer::list($mttaItems, 'Média do tempo entre a abertura e o ACK, por hierarquia. O cartão é a média das hierarquias com ACK.', 'Média', Ui::e(Ui::dur($tot['mtta'])), 'Nenhuma hierarquia cadastrada.'));
+
 $actions = (Escalation::canCreate() ? Ui::button('Escalar agora', Menu::url('/front/escalonamento.php?novo=1'), 'ti-urgent') : '')
     . Ui::button('SLO e SLA', Menu::url('/front/slo.php'), 'ti-gauge', 'btn-outline-secondary');
 echo "<div class='esc-dash'>";
@@ -53,7 +59,7 @@ echo "<div class='esc-kpis'>"
     . Ui::kpi('Reconhecidos', (string) count($acked), 'em atendimento', '#3b82f6', 'acked')
     . Ui::kpi('SLO em risco', (string) count($risk), 'perto de estourar', '#f59e0b', 'risk')
     . Ui::kpi('SLO estourado', (string) count($breach), 'ativos fora do prazo', '#ef4444', 'breach')
-    . Ui::kpi('Tempo médio de ACK', Ui::dur($tot['mtta']), 'média das hierarquias (janela)', '#14b8a6')
+    . Ui::kpi('Tempo médio de ACK', Ui::dur($tot['mtta']), 'média das hierarquias (janela)', '#14b8a6', 'mtta')
     . Ui::kpi('Falhas de entrega', (string) count($failed), 'últimas 24 h', count($failed) ? '#ef4444' : '#22c55e', 'fail')
     . '</div>';
 

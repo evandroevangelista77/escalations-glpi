@@ -201,7 +201,7 @@ class Escalation extends Base
 
     /**
      * Abre um escalonamento (ou agrupa na abertura que já existe com a mesma dedup_key).
-     * $in: policies_id, rules_id, source, source_ref, items_id, dedup_key, title, summary, severity, entities_id, facts[], actor.
+     * $in: policies_id, rules_id, source, source_ref, items_id, dedup_key, title, summary, severity, entities_id, facts[], actor, source_users.
      * Devolve [id, criado?].
      */
     public static function open(array $in): array
@@ -214,7 +214,8 @@ class Escalation extends Base
         $key = mb_substr((string) ($in['dedup_key'] ?? ''), 0, 190);
         if ($key !== '') {
             foreach ($DB->request(['FROM' => self::TABLE, 'WHERE' => ['dedup_key' => $key, 'state' => ['open', 'acked']], 'LIMIT' => 1]) as $dup) {
-                $DB->update(self::TABLE, ['occurrences' => (int) $dup['occurrences'] + 1, 'last_seen' => date('Y-m-d H:i:s')], ['id' => $dup['id']]);
+                $DB->update(self::TABLE, ['occurrences' => (int) $dup['occurrences'] + 1, 'last_seen' => date('Y-m-d H:i:s')]
+                    + (!empty($in['source_users']) ? ['source_users' => mb_substr((string) $in['source_users'], 0, 255)] : []), ['id' => $dup['id']]);
                 Log::write($dup, 'dedup', ['status' => 'info', 'message' => 'Evento repetido agrupado neste escalonamento (ocorrência ' . ((int) $dup['occurrences'] + 1) . ').',
                     'actor' => (string) ($in['actor'] ?? 'system'), 'detail' => ['source_ref' => $in['source_ref'] ?? '']]);
                 return [(int) $dup['id'], false];
@@ -245,6 +246,8 @@ class Escalation extends Base
             'ack_due_at'       => date('Y-m-d H:i:s', $ts + (int) $policy['ack_slo_min'] * 60),
             'resolve_due_at'   => date('Y-m-d H:i:s', $ts + (int) $policy['resolve_slo_min'] * 60),
             'users_id_opened'  => (int) ($_SESSION['glpiID'] ?? 0),
+            'source_users'     => mb_substr((string) ($in['source_users'] ?? ''), 0, 255),
+            'source_fallback'  => mb_substr((string) ($in['source_fallback'] ?? ''), 0, 255),
             'date_mod'         => $now,
         ];
         $DB->insert(self::TABLE, $row);
@@ -279,7 +282,7 @@ class Escalation extends Base
         $breached = $e['ack_due_at'] && $now > $e['ack_due_at'] ? 1 : (int) $e['ack_breached'];
         $DB->update(self::TABLE, ['state' => 'acked', 'acked_at' => $now, 'users_id_ack' => $uid, 'ack_via' => $via, 'next_action_at' => null,
             'ack_breached' => $breached, 'date_mod' => $now], ['id' => $id, 'state' => 'open']);
-        $DB->update(self::DELIVERIES, ['status' => 'acked', 'date_mod' => $now], ['escalations_id' => $id, 'channel' => 'popup', 'status' => ['queued', 'shown']]);
+        $DB->update(self::DELIVERIES, ['status' => 'acked', 'date_mod' => $now], ['escalations_id' => $id, 'channel' => ['popup', 'hub'], 'status' => ['queued', 'shown']]);
         $tta = time() - strtotime((string) $e['opened_at']);
         Log::write($e, 'ack', ['status' => 'ok', 'users_id' => $uid, 'actor' => $via === 'whatsapp' ? 'whatsapp' : 'user', 'level' => (int) $e['level'],
             'message' => 'Reconhecido por ' . Ui::userName($uid) . ' (' . $via . ') em ' . Ui::dur($tta) . ($breached ? ' — fora do SLO de ACK' : ' — dentro do SLO de ACK') . '.',
@@ -298,7 +301,7 @@ class Escalation extends Base
         $breached = $e['resolve_due_at'] && $now > $e['resolve_due_at'] ? 1 : (int) $e['resolve_breached'];
         $DB->update(self::TABLE, ['state' => 'resolved', 'resolved_at' => $now, 'resolved_by' => mb_substr($by, 0, 40), 'next_action_at' => null,
             'resolve_breached' => $breached, 'date_mod' => $now], ['id' => $id]);
-        $DB->update(self::DELIVERIES, ['status' => 'acked', 'date_mod' => $now], ['escalations_id' => $id, 'channel' => 'popup', 'status' => ['queued', 'shown']]);
+        $DB->update(self::DELIVERIES, ['status' => 'acked', 'date_mod' => $now], ['escalations_id' => $id, 'channel' => ['popup', 'hub'], 'status' => ['queued', 'shown']]);
         $total = time() - strtotime((string) $e['opened_at']);
         Log::write($e, 'resolved', ['status' => 'ok', 'users_id' => $uid, 'actor' => $uid ? 'user' : 'system', 'level' => (int) $e['level'],
             'message' => 'Resolvido (' . $by . ') após ' . Ui::dur($total) . ($breached ? ' — fora do SLO de resolução' : ' — dentro do SLO de resolução') . '.',
@@ -315,7 +318,7 @@ class Escalation extends Base
         }
         $now = date('Y-m-d H:i:s');
         $DB->update(self::TABLE, ['state' => 'cancelled', 'resolved_at' => $now, 'resolved_by' => 'cancelado', 'next_action_at' => null, 'date_mod' => $now], ['id' => $id]);
-        $DB->update(self::DELIVERIES, ['status' => 'acked', 'date_mod' => $now], ['escalations_id' => $id, 'channel' => 'popup', 'status' => ['queued', 'shown']]);
+        $DB->update(self::DELIVERIES, ['status' => 'acked', 'date_mod' => $now], ['escalations_id' => $id, 'channel' => ['popup', 'hub'], 'status' => ['queued', 'shown']]);
         Log::write($e, 'cancelled', ['status' => 'warn', 'users_id' => $uid, 'message' => 'Cancelado: ' . $why]);
     }
 
@@ -338,13 +341,13 @@ class Escalation extends Base
     public static function snooze(int $deliveryId, int $uid): void
     {
         global $DB;
-        foreach ($DB->request(['FROM' => self::DELIVERIES, 'WHERE' => ['id' => $deliveryId, 'users_id' => $uid, 'channel' => 'popup']]) as $d) {
+        foreach ($DB->request(['FROM' => self::DELIVERIES, 'WHERE' => ['id' => $deliveryId, 'users_id' => $uid, 'channel' => ['popup', 'hub']]]) as $d) {
             $min = max(1, Settings::int('snooze_min') ?: 10);
             $until = date('Y-m-d H:i:s', time() + $min * 60);
             $DB->update(self::DELIVERIES, ['snooze_until' => $until, 'date_mod' => date('Y-m-d H:i:s')], ['id' => $d['id']]);
             $e = self::get((int) $d['escalations_id']);
             if ($e) {
-                Log::write($e, 'snooze', ['status' => 'info', 'users_id' => $uid, 'channel' => 'popup', 'level' => (int) $d['level'], 'message' => Ui::userName($uid) . ' adiou o pop-up por ' . $min . ' min.']);
+                Log::write($e, 'snooze', ['status' => 'info', 'users_id' => $uid, 'channel' => $d['channel'], 'level' => (int) $d['level'], 'message' => Ui::userName($uid) . ' adiou o ' . ($d['channel'] === 'hub' ? 'alerta no app' : 'pop-up') . ' por ' . $min . ' min.']);
             }
             return;
         }

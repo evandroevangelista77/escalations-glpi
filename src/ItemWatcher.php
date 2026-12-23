@@ -142,12 +142,12 @@ class ItemWatcher
     private static function openTracked(): int
     {
         global $DB;
-        $n = 0;
+        $n = self::warnTracked();
         $cache = [];
         if (!Settings::sourceOn('plugin')) {
-            return 0;
+            return $n;
         }
-        foreach ($DB->request(['FROM' => Api::TRACKED, 'WHERE' => ['status' => 'active'], 'LIMIT' => 1000]) as $t) {
+        foreach ($DB->request(['FROM' => Api::TRACKED, 'WHERE' => ['status' => 'active'], 'ORDER' => 'due_at', 'LIMIT' => 20000]) as $t) {
             $k = $t['plugin_key'] . '|' . $t['type_key'] . '|' . $t['severity'] . '|' . $t['entities_id'];
             $cache[$k] ??= Policy::match('plugin', (int) $t['severity'], (int) $t['entities_id'], 0, (string) $t['title'], $t['plugin_key'], $t['type_key']);
             $rule = $cache[$k];
@@ -170,12 +170,43 @@ class ItemWatcher
                 [$id] = Escalation::open([
                     'policies_id' => (int) $rule['policies_id'], 'rules_id' => (int) $rule['id'], 'source' => 'plugin', 'source_ref' => mb_substr($t['plugin_key'] . ':' . $t['type_key'] . ':' . $t['ref_key'], 0, 100),
                     'dedup_key' => Api::dedup($t['plugin_key'], $t['type_key'], $t['ref_key']), 'title' => $t['title'], 'summary' => $why, 'severity' => (int) $t['severity'], 'entities_id' => (int) $t['entities_id'], 'facts' => $facts, 'actor' => 'plugin',
+                    'source_users' => (string) ($t['source_users'] ?? ''), 'source_fallback' => (string) ($t['source_fallback'] ?? ''),
                 ]);
                 $DB->update(Api::TRACKED, ['status' => 'opened', 'escalations_id' => $id, 'date_mod' => date('Y-m-d H:i:s')], ['id' => $t['id']]);
                 $n++;
             } catch (Throwable $x) {
                 Log::file('openTracked ' . $t['id'] . ': ' . $x->getMessage());
             }
+        }
+        return $n;
+    }
+
+    /**
+     * Aviso antecipado dos itens acompanhados (Api::track com warn_pct/warn_users): ao consumir o percentual, pop-up às pessoas
+     * indicadas (ex.: o responsável pela tarefa aos 80%), uma vez por prazo. Não depende de regra nem de hierarquia.
+     */
+    private static function warnTracked(): int
+    {
+        global $DB;
+        if (!Notice::enabled() || !$DB->fieldExists(Api::TRACKED, 'warn_pct')) {
+            return 0;
+        }
+        $n = 0;
+        foreach ($DB->request(['FROM' => Api::TRACKED, 'WHERE' => ['status' => 'active', 'warn_pct' => ['>', 0], 'warned_at' => null, 'NOT' => ['warn_users' => '']], 'ORDER' => 'due_at', 'LIMIT' => 20000]) as $t) {
+            $begin = $t['start_at'] ? strtotime($t['start_at']) : strtotime((string) $t['date_creation']);
+            $due = strtotime((string) $t['due_at']);
+            $pct = self::pct($begin, $due);
+            if ($pct < (int) $t['warn_pct']) {
+                continue;
+            }
+            $left = $due - time();
+            $summary = ($left > 0 ? 'Já consumiu ' . round(min($pct, 99)) . '% do prazo; restam ' . Ui::dur($left) . ' (vence em ' . Ui::dt($t['due_at']) . ').' : 'O prazo venceu em ' . Ui::dt($t['due_at']) . '.')
+                . ' Atualize o andamento ou conclua para não ser escalado.' . ($t['summary'] ? "\n" . $t['summary'] : '');
+            Notice::create((string) $t['plugin_key'], (string) $t['type_key'] . '_aviso', (string) $t['ref_key'] . ':' . date('Ymd', $due), explode(',', (string) $t['warn_users']),
+                'Prazo em ' . (int) $t['warn_pct'] . '%: ' . $t['title'], $summary, (string) $t['url'], 'warning', 'Prazo perto de vencer');
+            $DB->update(Api::TRACKED, ['warned_at' => date('Y-m-d H:i:s')], ['id' => $t['id']]);
+            Log::file('Aviso antecipado ' . $t['plugin_key'] . ':' . $t['type_key'] . ':' . $t['ref_key'] . ' (' . round($pct) . '%)');
+            $n++;
         }
         return $n;
     }

@@ -25,6 +25,7 @@ class Channels
         return match ($channel) {
             'email'    => Settings::bool('mail_enabled'),
             'popup'    => Settings::bool('popup_enabled'),
+            'hub'      => Settings::bool('hub_enabled') && \Plugin::isPluginActive('mobilehub'),
             'teams'    => self::sinked('teams') || (Settings::bool('teams_enabled') && Settings::get('teams_url') !== ''),
             'whatsapp' => self::sinked('whatsapp') || (Settings::get('wa_provider') !== 'off' && self::waReady()),
             default    => false,

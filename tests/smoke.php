@@ -210,6 +210,54 @@ $ok('perfil guarda somente notificado e escopo', (function () use ($tech) {
     return $r && !Perms::notifyOnly($tech) && Perms::profileCfg($prof) === null;
 })());
 
+// canal App Mobile Hub: o pop-up é espelhado no app, o ACK pelo app encerra as entregas e fica no log
+if (Plugin::isPluginActive('mobilehub')) {
+    $hubSet = Settings::get('hub_enabled');
+    Settings::set(['hub_enabled' => '1', 'hub_with_popup' => '1']);
+    [$he] = Escalation::open(['policies_id' => $ppid, 'source' => 'manual', 'source_ref' => 'hub', 'title' => '[Teste ESC] hub', 'severity' => 4, 'actor' => 'system']);
+    $ok('nível com pop-up também registra o alerta do app Mobile Hub', countElementsInTable(Escalation::DELIVERIES, ['escalations_id' => $he, 'channel' => 'hub', 'users_id' => $uid]) === 1);
+    $feed = Dispatcher::pending($uid, 20, 'hub');
+    $mine = array_values(array_filter($feed, fn ($p) => $p['esc_id'] === $he));
+    $ok('o app busca o alerta e ele traz o pedido de ACK', count($mine) === 1 && $mine[0]['can_ack'] === true && $mine[0]['notify_only'] === false);
+    $ok('exibição no app fica no log (hub_shown)', countElementsInTable(Log::TABLE, ['escalations_id' => $he, 'event' => 'hub_shown']) === 1);
+    $notifyFeed = Dispatcher::pending($tech, 20, 'hub');
+    $techItem = array_values(array_filter($notifyFeed, fn ($p) => $p['esc_id'] === $he));
+    $ok('quem só é notificado recebe o alerta do app sem ACK', count($techItem) === 1 && $techItem[0]['can_ack'] === false && $techItem[0]['notify_only'] === true);
+    Actions::run('ack', $he, $uid, 'hub');
+    $ok('ACK pelo app registra a origem hub e encerra as entregas do app', Escalation::get($he)['ack_via'] === 'hub'
+        && !countElementsInTable(Escalation::DELIVERIES, ['escalations_id' => $he, 'channel' => ['popup', 'hub'], 'status' => ['queued', 'shown']]));
+    $ok('depois do ACK o app não mostra mais o alerta', !array_filter(Dispatcher::pending($uid, 20, 'hub'), fn ($p) => $p['esc_id'] === $he));
+    Settings::set(['hub_enabled' => $hubSet === '' ? '1' : $hubSet]);
+}
+
+// push no celular (Mobile Hub): registra no log o que aconteceu e nunca atrapalha a escalada
+if (Plugin::isPluginActive('mobilehub') && class_exists(\GlpiPlugin\Mobilehub\Push::class)) {
+    $Push = \GlpiPlugin\Mobilehub\Push::class;
+    $pushPrev = Settings::get('hub_push');
+    Settings::set(['hub_enabled' => '1', 'hub_with_popup' => '1', 'hub_push' => '1']);
+    [$p2] = Escalation::open(['policies_id' => $ppid, 'source' => 'manual', 'source_ref' => 'push', 'title' => '[Teste ESC] push sem aparelho', 'severity' => 4, 'actor' => 'system']);
+    $ok('sem aparelho cadastrado: o log registra "sem aparelho" para cada destinatário', countElementsInTable(Log::TABLE, ['escalations_id' => $p2, 'event' => 'hub_push', 'status' => 'info']) === 2);
+    // aparelho que não responde (endereço local fechado): falha registrada, escalonamento segue aberto
+    $kk = openssl_pkey_new(['curve_name' => 'prime256v1', 'private_key_type' => OPENSSL_KEYTYPE_EC]);
+    $ecd = openssl_pkey_get_details($kk)['ec'];
+    $pad32 = fn ($n) => str_pad(ltrim($n, "\0"), 32, "\0", STR_PAD_LEFT);
+    $Push::$allowAny = true;
+    $epTest = 'http://127.0.0.1:9/teste-esc-push';
+    $Push::subscribe($uid, ['endpoint' => $epTest, 'keys' => ['p256dh' => $Push::b64u("\x04" . $pad32($ecd['x']) . $pad32($ecd['y'])), 'auth' => $Push::b64u(random_bytes(16))]]);
+    [$p3] = Escalation::open(['policies_id' => $ppid, 'source' => 'manual', 'source_ref' => 'push', 'title' => '[Teste ESC] push com aparelho fora do ar', 'severity' => 5, 'actor' => 'system']);
+    $failLog = null;
+    foreach ($DB->request(['FROM' => Log::TABLE, 'WHERE' => ['escalations_id' => $p3, 'event' => 'hub_push', 'status' => 'fail', 'target_id' => $uid]]) as $x) {
+        $failLog = $x;
+    }
+    $ok('aparelho que não responde: falha registrada e o escalonamento segue aberto', $failLog !== null && Escalation::get($p3)['state'] === 'open' && (int) $DB->request(['SELECT' => 'failures', 'FROM' => $Push::TABLE, 'WHERE' => ['endpoint_hash' => sha1($epTest)]])->current()['failures'] >= 1);
+    $Push::unsubscribe($uid, $epTest);
+    $Push::$allowAny = false;
+    Settings::set(['hub_push' => '0']);
+    [$p4] = Escalation::open(['policies_id' => $ppid, 'source' => 'manual', 'source_ref' => 'push', 'title' => '[Teste ESC] push desligado', 'severity' => 4, 'actor' => 'system']);
+    $ok('com o push desligado nas configurações, nada é enviado nem registrado', !countElementsInTable(Log::TABLE, ['escalations_id' => $p4, 'event' => 'hub_push']) && countElementsInTable(Escalation::DELIVERIES, ['escalations_id' => $p4, 'channel' => 'hub']) > 0);
+    Settings::set(['hub_push' => $pushPrev === '' ? '1' : $pushPrev]);
+}
+
 // direitos de perfil editados pelo plugin (perfil do usuário tech)
 $techProfile = Perms::profileIds($tech)[0] ?? 0;
 if ($techProfile) {

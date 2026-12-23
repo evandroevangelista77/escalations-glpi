@@ -26,6 +26,12 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     $reply(405, ['ok' => false, 'error' => 'Use POST.']);
     return;
 }
+// "Ciente" num aviso de plugin vale para qualquer usuário logado (o aviso é dele)
+if (($_POST['do'] ?? '') === 'notice_read') {
+    \GlpiPlugin\Escalations\Notice::read((int) ($_POST['notice'] ?? 0), $uid);
+    $reply(200, ['ok' => true, 'message' => 'Ciente.']);
+    return;
+}
 if (!Escalation::canView()) {
     $reply(403, ['ok' => false, 'error' => 'Sem permissão.']);
     return;

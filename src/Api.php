@@ -69,7 +69,9 @@ class Api
     }
 
     /**
-     * Escala agora. Campos: plugin, type, key, title (obrigatórios); severity (1-5), summary, facts[], entities_id, url, label.
+     * Escala agora. Campos: plugin, type, key, title (obrigatórios); severity (1-5), summary, facts[], entities_id, url, label,
+     * users (ids): acionados nos níveis marcados com “quem o plugin de origem indicar”.
+     * fallback (ids): recebem o nível de “gestor” quando ninguém acionado tem gestor cadastrado.
      * @return array{id: int, trace_id: string, created: bool}|null null = sem regra, sem hierarquia ou erro
      */
     public static function escalate(array $a): ?array
@@ -91,6 +93,7 @@ class Api
             [$id, $created] = Escalation::open([
                 'policies_id' => (int) $rule['policies_id'], 'rules_id' => (int) $rule['id'], 'source' => 'plugin', 'source_ref' => mb_substr($n['plugin'] . ':' . $n['type'] . ':' . $n['key'], 0, 100),
                 'dedup_key' => $n['dedup'], 'title' => $n['title'], 'summary' => $n['summary'], 'severity' => $n['severity'], 'entities_id' => $n['entities_id'], 'facts' => $n['facts'], 'actor' => 'plugin',
+                'source_users' => self::ids($a['users'] ?? []), 'source_fallback' => self::ids($a['fallback'] ?? []),
             ]);
             $e = Escalation::get($id);
             return ['id' => $id, 'trace_id' => (string) ($e['trace_id'] ?? ''), 'created' => $created];
@@ -103,14 +106,13 @@ class Api
     /**
      * Pede ao motor para acompanhar o prazo do item e escalar quando consumir X% (X vem da regra; sem X, ao vencer).
      * Campos: os de escalate() + due_at (obrigatório), start_at (padrão: agora). Chamar de novo atualiza prazo e dados.
+     * Aviso antecipado (opcional): warn_pct (ex.: 80) + warn_users (ids) = pop-up a essas pessoas ao consumir esse percentual,
+     * antes de escalar (vale mesmo sem regra; se o prazo mudar, avisa de novo).
      */
     public static function track(array $a): bool
     {
         global $DB;
         try {
-            if (!Settings::sourceOn('plugin')) {
-                return false;
-            }
             $n = self::normalize($a);
             $due = self::time($a['due_at'] ?? null);
             if (!$n || !$due) {
@@ -120,7 +122,9 @@ class Api
             self::registerType($n['plugin'], $n['type'], (string) ($a['label'] ?? ''), $n['severity']);
             $now = date('Y-m-d H:i:s');
             $row = ['title' => $n['title'], 'summary' => $n['summary'], 'facts' => json_encode($n['facts'], JSON_UNESCAPED_UNICODE), 'severity' => $n['severity'], 'entities_id' => $n['entities_id'],
-                'url' => (string) ($a['url'] ?? ''), 'start_at' => date('Y-m-d H:i:s', $start), 'due_at' => date('Y-m-d H:i:s', $due), 'date_mod' => $now];
+                'url' => (string) ($a['url'] ?? ''), 'start_at' => date('Y-m-d H:i:s', $start), 'due_at' => date('Y-m-d H:i:s', $due), 'date_mod' => $now,
+                'source_users' => self::ids($a['users'] ?? []), 'source_fallback' => self::ids($a['fallback'] ?? []),
+                'warn_pct' => max(0, min(99, (int) ($a['warn_pct'] ?? 0))), 'warn_users' => implode(',', array_slice(array_unique(array_filter(array_map('intval', (array) ($a['warn_users'] ?? [])))), 0, 20))];
             $cur = null;
             foreach ($DB->request(['FROM' => self::TRACKED, 'WHERE' => ['plugin_key' => $n['plugin'], 'type_key' => $n['type'], 'ref_key' => $n['key']]]) as $r) {
                 $cur = $r;
@@ -128,6 +132,9 @@ class Api
             if ($cur) {
                 if ($cur['status'] === 'done') {
                     $row += ['status' => 'active', 'escalations_id' => 0];
+                }
+                if (($cur['due_at'] ?? '') !== $row['due_at'] || ($cur['warn_users'] ?? '') !== $row['warn_users']) {
+                    $row['warned_at'] = null; // prazo ou responsável mudou: o aviso antecipado vale de novo
                 }
                 $DB->update(self::TRACKED, $row, ['id' => $cur['id']]);
             } else {
@@ -137,6 +144,26 @@ class Api
         } catch (Throwable $e) {
             Log::file('Api::track: ' . $e->getMessage());
             return false;
+        }
+    }
+
+    /**
+     * Aviso em pop-up (sem hierarquia e sem ACK) para pessoas específicas: "ideia nova para avaliar", "sua ideia virou iniciativa".
+     * Campos: plugin, type, key, users (ids), title (obrigatórios); summary, url, tone (info|success|warning|danger), label.
+     * Aparece para qualquer usuário logado com o GLPI aberto, até ele clicar em "Ciente" ou abrir. Não duplica (plugin/tipo/chave/usuário).
+     * Respeita Configurações → Pop-up no GLPI → "Avisos dos plugins". @return int avisos novos (0 se desligado ou erro)
+     */
+    public static function notify(array $a): int
+    {
+        try {
+            if (!Notice::enabled() || empty($a['plugin']) || empty($a['type']) || !isset($a['key']) || empty($a['title'])) {
+                return 0;
+            }
+            return Notice::create((string) $a['plugin'], (string) $a['type'], (string) $a['key'], (array) ($a['users'] ?? []), (string) $a['title'],
+                (string) ($a['summary'] ?? ''), (string) ($a['url'] ?? ''), (string) ($a['tone'] ?? 'info'), (string) ($a['label'] ?? ''));
+        } catch (Throwable $e) {
+            Log::file('Api::notify: ' . $e->getMessage());
+            return 0;
         }
     }
 
@@ -165,6 +192,11 @@ class Api
     }
 
     // ------------------------------------------------------------------ internos
+
+    private static function ids($v): string
+    {
+        return mb_substr(implode(',', array_slice(array_unique(array_filter(array_map('intval', (array) $v))), 0, 25)), 0, 255);
+    }
 
     public static function dedup(string $plugin, string $type, string $key): string
     {

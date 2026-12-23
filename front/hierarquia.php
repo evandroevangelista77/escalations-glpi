@@ -142,6 +142,7 @@ $levelForm = function (?array $l) use ($self, $id, $users, $grp, $channelsBox): 
         . Ui::field('Usuários', Ui::multi('users', $users, $of('user'), 7), 'col-md-4', 'Segure Ctrl/Cmd para vários.')
         . Ui::field('Grupos (todos os membros)', Ui::multi('groups', $grp, $of('group'), 7), 'col-md-4')
         . Ui::field('Gestores dos grupos', Ui::multi('groupmgrs', $grp, $of('groupmgr'), 7), 'col-md-4', 'Membros marcados como gestor no grupo.')
+        . "<div class='col-12'>" . Ui::check('from_source', (bool) array_filter($t, fn ($x) => $x['type'] === 'source'), 'Incluir quem o plugin de origem indicar (ex.: a área da etapa devolvida no Ciclo Financeiro)') . '</div>'
         . "<div class='col-12'>" . Ui::check('supervisor', $hasSuper('act'), 'Incluir o gestor (supervisor) de quem já foi acionado nos níveis anteriores e do responsável do chamado') . '</div>'
         . "<div class='col-12'><details " . ($of('user', 'notify') || $of('group', 'notify') || $of('groupmgr', 'notify') || $hasSuper('notify') ? 'open' : '') . "><summary class='esc-sec' style='cursor:pointer'>Somente notificados: recebem os avisos, mas <b>não agem</b> (informativo) — clique para abrir</summary><div class='row g-3 mt-1'>"
         . Ui::field('Usuários (só notificar)', Ui::multi('users_notify', $users, $of('user', 'notify'), 6), 'col-md-4', 'Direção, clientes internos, quem só precisa saber. Quem estiver nas duas listas fica como escalado.')

@@ -158,3 +158,13 @@ a.esc-gap:hover { background: color-mix(in srgb, var(--c) 16%, transparent); col
 .esc-mail { width: 100%; height: 640px; border: 1px solid var(--tblr-border-color, #e5e7eb); border-radius: .5rem; background: #f1f5f9; margin-top: .6rem; }
 .esc-wa { margin-top: .6rem; background: color-mix(in srgb, #22c55e 14%, var(--tblr-bg-surface, #fff)); border: 1px solid color-mix(in srgb, #22c55e 40%, transparent); border-radius: .75rem .75rem .75rem .15rem;
     padding: .7rem .9rem; font-size: .9rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* ---------- KPIs: gráficos executivos (ECharts) ---------- */
+.esc-charts { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; margin-bottom: 1.5rem; }
+@container escdash (min-width: 860px) { .esc-charts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.esc-echart { width: 100%; height: 260px; }
+.esc-chart-wide .esc-echart { height: 300px; }
+.esc-espark { width: 96px; height: 30px; }
+.esc-kpi-table .esc-grp { min-width: 830px; }
+.esc-kpi-table .esc-cell-val, .esc-kpi-table .esc-cell-dl { white-space: nowrap; font-size: .82rem; }
+.esc-nowrap td:not(:first-child) { white-space: nowrap; }

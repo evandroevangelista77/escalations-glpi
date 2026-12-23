@@ -135,13 +135,53 @@ if ($active && $canAct) {
 // indicadores
 $ackTxt = $e['acked_at'] ? 'ACK em ' . Ui::dur((int) $t['time_to_ack']) : ($active ? ($t['ack_left'] < 0 ? 'estourado há ' . Ui::dur(-$t['ack_left']) : 'restam ' . Ui::dur($t['ack_left'])) : '—');
 $resTxt = $active ? ($t['resolve_left'] < 0 ? 'estourado há ' . Ui::dur(-$t['resolve_left']) : 'restam ' . Ui::dur($t['resolve_left'])) : ($e['resolved_at'] ? 'em ' . Ui::dur($t['age']) : '—');
+$events = function (array $only = []) use ($logs): string {
+    $html = '';
+    foreach ($logs as $l) {
+        if ($only && !in_array($l['event'], $only, true)) {
+            continue;
+        }
+        $html .= Drawer::item(Log::EVENTS[$l['event']] ?? $l['event'], (string) $l['message'], Ui::e(Ui::dtSec($l['date_creation'])), '', $l['status'] === 'fail' ? '#ef4444' : '#3b82f6');
+    }
+    return $html ?: "<div class='text-secondary'>Nada registrado.</div>";
+};
+$row = fn (string $label, string $value, string $meta = '') => Drawer::item($label, $meta, Ui::e($value));
+Drawer::add('e-state', 'Situação', 'ti-history', $st[1], Drawer::lead('Tudo o que aconteceu neste escalonamento, na ordem registrada.') . $events());
+$factsHtml = '';
+foreach ($facts as $k => $v) {
+    $factsHtml .= $row((string) $k, is_array($v) ? (string) json_encode($v, JSON_UNESCAPED_UNICODE) : (string) $v);
+}
+Drawer::add('e-sev', 'Severidade', 'ti-alert-triangle', $sev[1], Drawer::lead('Define quais regras casam e o destaque nos avisos.') . $row('Severidade', $sev[0] . ' (' . (int) $e['severity'] . ' de 5)') . $row('Ocorrências', (string) max(1, (int) $e['occurrences']))
+    . ($factsHtml ? Drawer::section('Fatos do evento') . $factsHtml : ''));
+$chain = '';
+foreach ($levels as $pos => $l) {
+    $hh = $history[$pos] ?? null;
+    $chain .= Drawer::section('N' . (int) $pos . ' · ' . $l['name'] . ((int) $e['level'] === (int) $pos ? ' (atual)' : ''));
+    if (!$hh) {
+        $chain .= Drawer::item(implode(', ', Policy::targetNames($l)) ?: 'Sem alvos', 'ainda não avisado · espera ' . (int) $l['wait_min'] . ' min');
+        continue;
+    }
+    foreach ($hh['recipients'] as $who => $chs) {
+        $chain .= Drawer::item((string) $who, implode(', ', array_map(fn ($c, $s) => (Policy::CHANNELS[$c][0] ?? $c) . ': ' . $s, array_keys($chs), $chs)), Ui::e(Ui::dt($hh['started'])));
+    }
+}
+Drawer::add('e-level', 'Quem foi avisado em cada nível', 'ti-sitemap', '#f59e0b', $chain ?: Drawer::lead('A hierarquia não tem níveis.'));
+Drawer::add('e-age', 'Tempo em aberto', 'ti-clock', '#64748b', $row('Aberto em', Ui::dt($e['opened_at'])) . $row('ACK em', Ui::dt($e['acked_at']), $e['acked_at'] ? 'por ' . Ui::userName((int) $e['users_id_ack']) . ' · ' . Ui::dur((int) $t['time_to_ack']) . ' depois' : 'ninguém assumiu')
+    . $row('Resolvido em', Ui::dt($e['resolved_at'])) . $row('Tempo total', Ui::dur($t['age'])));
+foreach ([['e-ack', 'Prazo de ACK', 'ack_due_at', 'acked_at', $ackTxt, ['ack', 'slo_warn', 'slo_breach'], (int) ($policy['ack_slo_min'] ?? 0)],
+          ['e-res', 'Prazo de resolução', 'resolve_due_at', 'resolved_at', $resTxt, ['resolve', 'slo_warn', 'slo_breach'], (int) ($policy['resolve_slo_min'] ?? 0)]] as [$key, $title, $due, $end, $txt, $only, $min]) {
+    Drawer::add($key, $title, 'ti-gauge', '#6366f1', Drawer::lead('Prazo de ' . $min . ' min a partir da abertura, definido na hierarquia ' . ($policy['name'] ?? '—') . '.')
+        . $row('Aberto em', Ui::dt($e['opened_at'])) . $row('Vence em', Ui::dt($e[$due])) . $row('Cumprido em', Ui::dt($e[$end])) . $row('Situação', $txt)
+        . Drawer::section('Registros do prazo') . $events($only));
+}
+
 echo "<div class='esc-kpis'>"
-    . Ui::kpi('Situação', Ui::e($st[0]), $e['state'] === 'resolved' ? 'por ' . (string) $e['resolved_by'] : '', $st[1])
-    . Ui::kpi('Severidade', Ui::e($sev[0]), (int) $e['occurrences'] > 1 ? (int) $e['occurrences'] . ' ocorrências agrupadas' : '', $sev[1])
-    . Ui::kpi('Nível atual', (int) $e['level'] ? 'N' . (int) $e['level'] : '—', ($levels[(int) $e['level']]['name'] ?? '') . ((int) $e['repeats'] ? ' · repetido ' . (int) $e['repeats'] . '×' : ''), '#f59e0b')
-    . Ui::kpi('Aberto há', Ui::dur($t['age']), Ui::dt($e['opened_at']), '#64748b')
-    . Ui::kpi('Prazo de ACK (' . (int) ($policy['ack_slo_min'] ?? 0) . ' min)', Ui::e($ackTxt), $e['ack_breached'] ? 'SLO de ACK estourado' : ($e['ack_warned'] ? 'em risco' : 'dentro do SLO'), $e['ack_breached'] ? '#ef4444' : ($e['ack_warned'] ? '#f59e0b' : '#22c55e'))
-    . Ui::kpi('Prazo de resolução (' . (int) ($policy['resolve_slo_min'] ?? 0) . ' min)', Ui::e($resTxt), $e['resolve_breached'] ? 'SLO de resolução estourado' : ($e['resolve_warned'] ? 'em risco' : 'dentro do SLO'), $e['resolve_breached'] ? '#ef4444' : ($e['resolve_warned'] ? '#f59e0b' : '#22c55e'))
+    . Ui::kpi('Situação', Ui::e($st[0]), $e['state'] === 'resolved' ? 'por ' . (string) $e['resolved_by'] : '', $st[1], 'e-state')
+    . Ui::kpi('Severidade', Ui::e($sev[0]), (int) $e['occurrences'] > 1 ? (int) $e['occurrences'] . ' ocorrências agrupadas' : '', $sev[1], 'e-sev')
+    . Ui::kpi('Nível atual', (int) $e['level'] ? 'N' . (int) $e['level'] : '—', ($levels[(int) $e['level']]['name'] ?? '') . ((int) $e['repeats'] ? ' · repetido ' . (int) $e['repeats'] . '×' : ''), '#f59e0b', 'e-level')
+    . Ui::kpi('Aberto há', Ui::dur($t['age']), Ui::dt($e['opened_at']), '#64748b', 'e-age')
+    . Ui::kpi('Prazo de ACK (' . (int) ($policy['ack_slo_min'] ?? 0) . ' min)', Ui::e($ackTxt), $e['ack_breached'] ? 'SLO de ACK estourado' : ($e['ack_warned'] ? 'em risco' : 'dentro do SLO'), $e['ack_breached'] ? '#ef4444' : ($e['ack_warned'] ? '#f59e0b' : '#22c55e'), 'e-ack')
+    . Ui::kpi('Prazo de resolução (' . (int) ($policy['resolve_slo_min'] ?? 0) . ' min)', Ui::e($resTxt), $e['resolve_breached'] ? 'SLO de resolução estourado' : ($e['resolve_warned'] ? 'em risco' : 'dentro do SLO'), $e['resolve_breached'] ? '#ef4444' : ($e['resolve_warned'] ? '#f59e0b' : '#22c55e'), 'e-res')
     . '</div>';
 
 // cadeia (degraus)

@@ -23,8 +23,13 @@ class Settings
         'mail_subject' => '[{severity}] {title} — nível {level} ({trace})',
         'mail_intro'   => 'Este escalonamento precisa de uma ação sua. Assuma para interromper a escalada; sem ACK ele sobe para o próximo nível.',
         'mail_footer'  => 'Mensagem automática do plugin Escalations. Conteúdo confidencial.',
+        // App Mobile Hub (plugin Mobile Hub): o alerta aparece no app do celular, com ACK pelo app
+        'hub_enabled'    => '1',
+        'hub_with_popup' => '1', // todo nível que usa pop-up também avisa o app
+        'hub_push'       => '1', // além do alerta dentro do app, manda notificação push ao celular (app fechado)
         // pop-up
         'popup_enabled' => '1',
+        'notices_enabled' => '1', // avisos dos plugins em pop-up (ideia nova, ideia decidida...), independente do pop-up de escalonamento
         'popup_sound'   => '1',
         'poll_seconds'  => '20',
         'snooze_min'    => '10',
@@ -66,6 +71,7 @@ class Settings
         'last_tick'          => '',
         'last_scan'          => '',
         'last_tick_ms'       => '',
+        'muted_plugins'      => '', // CSV de plugins com os avisos em pop-up pausados (ex.: "pmo"); vazio = todos avisam
     ];
 
     public static function get(string $key, ?string $default = null): string

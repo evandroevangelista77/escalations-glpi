@@ -224,12 +224,12 @@ class Ui
         return "<div class='esc-bar'><div style='width:" . round($pct, 1) . "%;background:$color'></div></div>";
     }
 
-    public static function kpi(string $label, string $value, string $hint = '', string $color = '', string $drawer = ''): string
+    /** Cartão de indicador: sempre abre a gaveta $drawer (registrada com Drawer::add) com o que está por trás do número. */
+    public static function kpi(string $label, string $value, string $hint, string $color, string $drawer): string
     {
-        $tag = $drawer !== '' ? 'button' : 'div';
-        return "<$tag" . ($drawer !== '' ? " type='button' data-drawer='" . self::e($drawer) . "'" : '') . " class='esc-kpi" . ($drawer !== '' ? ' esc-click' : '') . "'" . ($color ? " style='--c:$color'" : '')
+        return "<button type='button' data-drawer='" . self::e($drawer) . "' class='esc-kpi esc-click'" . ($color ? " style='--c:$color'" : '')
             . "><div class='esc-kpi-l'>" . self::e($label) . "</div><div class='esc-kpi-v'>$value</div>"
-            . ($hint !== '' ? "<div class='esc-kpi-h'>" . self::e($hint) . '</div>' : '') . "</$tag>";
+            . ($hint !== '' ? "<div class='esc-kpi-h'>" . self::e($hint) . '</div>' : '') . '</button>';
     }
 
     public static function flash(string $msg, string $type = 'success'): string

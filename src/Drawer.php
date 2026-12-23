@@ -69,6 +69,55 @@ class Drawer
         return $html;
     }
 
+    /**
+     * Lista de escalonamentos por trás de um número. Só mostra os que o usuário pode ver (até $max).
+     * $meta e $right recebem o registro e devolvem a linha de apoio e o HTML da direita.
+     */
+    public static function cases(array $rows, string $lead, ?callable $meta = null, ?callable $right = null, string $empty = 'Nada nesta condição.', int $max = 50): string
+    {
+        $items = [];
+        $total = 0;
+        foreach ($rows as $e) {
+            if (!Escalation::canSee($e)) {
+                continue;
+            }
+            $total++;
+            if (count($items) >= $max) {
+                continue;
+            }
+            $sev = Escalation::severity((int) $e['severity']);
+            $items[] = [
+                $e['title'],
+                $meta ? $meta($e) : $e['trace_id'] . ' · N' . (int) $e['level'] . ' · ' . (Escalation::STATES[$e['state']][0] ?? $e['state']) . ' · aberto em ' . Ui::dt($e['opened_at']),
+                $right ? $right($e) : Ui::badge($sev[0], $sev[1]),
+                Escalation::url((int) $e['id']),
+                $sev[1],
+            ];
+        }
+        if ($total > $max) {
+            $lead .= " Mostrando {$max} de {$total}.";
+        }
+        return self::list($items, $lead, 'Escalonamentos', (string) $total, $empty);
+    }
+
+    /** Chamados por trás de um número: só os que o usuário pode abrir. */
+    public static function tickets(array $tickets, string $lead, string $total, int $max = 40): string
+    {
+        global $CFG_GLPI;
+        $items = [];
+        foreach ($tickets as $t) {
+            if (count($items) >= $max) {
+                break;
+            }
+            $obj = new \Ticket();
+            if (!$obj->getFromDB((int) $t['id']) || !$obj->canViewItem()) {
+                continue;
+            }
+            $items[] = ['#' . (int) $t['id'] . ' · ' . $t['name'], 'aberto em ' . Ui::dt($t['date']) . ' · prazo ' . Ui::dt($t['time_to_resolve']), '', $CFG_GLPI['root_doc'] . '/front/ticket.form.php?id=' . (int) $t['id']];
+        }
+        return self::list($items, $lead . (count($tickets) > count($items) ? ' Mostrando ' . count($items) . ' de ' . count($tickets) . '.' : ''), 'Chamados', $total, 'Nenhum chamado para mostrar.');
+    }
+
     /** Botões no pé da gaveta: [[rótulo, url, ícone, classe], ...]. */
     public static function actions(array $buttons): string
     {

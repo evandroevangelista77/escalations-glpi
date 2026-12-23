@@ -1,5 +1,6 @@
 <?php
 
+use GlpiPlugin\Escalations\Drawer;
 use GlpiPlugin\Escalations\Escalation;
 use GlpiPlugin\Escalations\Gaps;
 use GlpiPlugin\Escalations\Menu;
@@ -34,13 +35,27 @@ echo "<form method='get' class='card card-body mb-3'><div class='esc-filters'>"
     . Ui::filter('Hierarquia', Ui::select('policy', array_column(Policy::all(), 'name', 'id'), $policy ?: '', '', 'Todas'))
     . "<div><button class='btn btn-primary'><i class='ti ti-search me-1'></i>Filtrar</button></div></div></form>";
 
+$all = array_reverse($d['rows'], true);
+Drawer::add('g-all', 'Escalonamentos no período', 'ti-bell-ringing', '#6366f1', Drawer::cases($all, "Abertos nos últimos {$days} dias (sem os cancelados)."));
+Drawer::add('g-n2', 'Passaram do N1', 'ti-arrow-up', '#f59e0b', Drawer::cases(array_filter($all, fn ($e) => (int) $e['level'] > 1), 'Ninguém do primeiro nível resolveu a tempo.'));
+Drawer::add('g-exh', 'Cadeia esgotada', 'ti-alert-octagon', '#ef4444', Drawer::cases(array_intersect_key($all, $d['exhausted_ids']), 'Passaram por todos os níveis sem ninguém assumir.'));
+Drawer::add('g-noack', 'Resolvidos sem ACK', 'ti-user-off', '#f59e0b', Drawer::cases(array_filter($all, fn ($e) => !$e['acked_at'] && $e['state'] === 'resolved'), 'Terminaram sem que ninguém assumisse.'));
+Drawer::add('g-ack', 'SLO de ACK estourado', 'ti-flame', '#ef4444', Drawer::cases(array_filter($all, fn ($e) => (int) $e['ack_breached']), 'Cada linha mostra a causa provável.',
+    fn ($e) => $e['trace_id'] . ' · ' . ($d['cause_of'][(int) $e['id']] ?? '—')));
+$covHtml = Drawer::lead('Problemas na configuração de hoje que fariam um escalonamento não chegar a ninguém.');
+foreach ($cov as [$sev, $text, $url]) {
+    $covHtml .= Drawer::item($text, '', '', $url, $sevColor[$sev]);
+}
+$covHtml .= $cov ? '' : "<div class='text-secondary'>" . (Escalation::canManage() || Escalation::canAll() ? 'Nenhum buraco encontrado.' : 'Só quem administra o plugin vê a cobertura.') . '</div>';
+Drawer::add('g-cov', 'Buracos de cobertura', 'ti-shield-exclamation', $dangers ? '#ef4444' : '#f59e0b', $covHtml);
+
 echo "<div class='esc-kpis'>"
-    . Ui::kpi('Escalonamentos', (string) $d['total'], 'no período', '#6366f1')
-    . Ui::kpi('Passaram do N1', $pct($reachedN2 / $total * 100), $reachedN2 . ' subiram ao menos um nível', $reachedN2 / $total > 0.4 ? '#f59e0b' : '#22c55e')
-    . Ui::kpi('Cadeia esgotada', (string) $d['exhausted'], 'ninguém assumiu em nenhum nível', $d['exhausted'] ? '#ef4444' : '#22c55e')
-    . Ui::kpi('Resolvidos sem ACK', (string) $d['no_ack_resolved'], 'ninguém assumiu e resolveu sozinho', $d['no_ack_resolved'] ? '#f59e0b' : '#22c55e')
-    . Ui::kpi('SLO de ACK estourado', (string) $d['ack_breaches'], $pct($d['ack_breaches'] / $total * 100) . ' do total', $d['ack_breaches'] ? '#ef4444' : '#22c55e')
-    . Ui::kpi('Buracos de cobertura', (string) count($cov), $dangers . ' crítico(s)', $dangers ? '#ef4444' : (count($cov) ? '#f59e0b' : '#22c55e'))
+    . Ui::kpi('Escalonamentos', (string) $d['total'], 'no período', '#6366f1', 'g-all')
+    . Ui::kpi('Passaram do N1', $pct($reachedN2 / $total * 100), $reachedN2 . ' subiram ao menos um nível', $reachedN2 / $total > 0.4 ? '#f59e0b' : '#22c55e', 'g-n2')
+    . Ui::kpi('Cadeia esgotada', (string) $d['exhausted'], 'ninguém assumiu em nenhum nível', $d['exhausted'] ? '#ef4444' : '#22c55e', 'g-exh')
+    . Ui::kpi('Resolvidos sem ACK', (string) $d['no_ack_resolved'], 'ninguém assumiu e resolveu sozinho', $d['no_ack_resolved'] ? '#f59e0b' : '#22c55e', 'g-noack')
+    . Ui::kpi('SLO de ACK estourado', (string) $d['ack_breaches'], $pct($d['ack_breaches'] / $total * 100) . ' do total', $d['ack_breaches'] ? '#ef4444' : '#22c55e', 'g-ack')
+    . Ui::kpi('Buracos de cobertura', (string) count($cov), $dangers . ' crítico(s)', $dangers ? '#ef4444' : (count($cov) ? '#f59e0b' : '#22c55e'), 'g-cov')
     . '</div>';
 
 // cobertura

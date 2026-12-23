@@ -103,6 +103,21 @@ class Slo
         return [$rows, $t];
     }
 
+    /** Escalonamentos (não cancelados) dentro da janela de SLO de cada hierarquia, do mais novo ao mais antigo. */
+    public static function windowRows(): array
+    {
+        global $DB;
+        $out = [];
+        foreach (Policy::all() as $p) {
+            $since = date('Y-m-d H:i:s', time() - (int) $p['slo_window_days'] * 86400);
+            foreach ($DB->request(['FROM' => Escalation::TABLE, 'WHERE' => ['policies_id' => $p['id'], 'opened_at' => ['>=', $since], ['NOT' => ['state' => 'cancelled']]], 'LIMIT' => 20000]) as $e) {
+                $out[] = $e;
+            }
+        }
+        usort($out, fn ($a, $b) => strcmp((string) $b['opened_at'], (string) $a['opened_at']));
+        return $out;
+    }
+
     /** Escalonamentos ativos com SLO em risco ou estourado. */
     public static function atRisk(int $limit = 50): array
     {
@@ -117,14 +132,16 @@ class Slo
         global $DB;
         $since = date('Y-m-d H:i:s', time() - $days * 86400);
         $now = date('Y-m-d H:i:s');
-        $r = ['days' => $days, 'total' => 0, 'met' => 0, 'breached' => 0, 'open_risk' => 0, 'by_entity' => []];
-        foreach ($DB->request(['SELECT' => ['id', 'entities_id', 'status', 'date', 'solvedate', 'closedate', 'time_to_resolve'], 'FROM' => 'glpi_tickets',
-            'WHERE' => ['is_deleted' => 0, 'date' => ['>=', $since], ['NOT' => ['time_to_resolve' => null]]], 'LIMIT' => 20000]) as $t) {
+        $r = ['days' => $days, 'total' => 0, 'met' => 0, 'breached' => 0, 'open_risk' => 0, 'by_entity' => [], 'tickets' => ['total' => [], 'met' => [], 'breached' => [], 'risk' => []]];
+        foreach ($DB->request(['SELECT' => ['id', 'name', 'entities_id', 'status', 'date', 'solvedate', 'closedate', 'time_to_resolve'], 'FROM' => 'glpi_tickets',
+            'WHERE' => ['is_deleted' => 0, 'date' => ['>=', $since], ['NOT' => ['time_to_resolve' => null]]], 'ORDER' => ['date DESC'], 'LIMIT' => 20000]) as $t) {
             $r['total']++;
             $due = $t['time_to_resolve'];
             $end = $t['solvedate'] ?: $t['closedate'];
             $done = (int) $t['status'] >= 5 && $end;
             $late = $done ? $end > $due : $now > $due;
+            $r['tickets']['total'][] = $t;
+            $r['tickets'][$late ? 'breached' : 'met'][] = $t;
             if ($late) {
                 $r['breached']++;
                 $r['by_entity'][(int) $t['entities_id']] = ($r['by_entity'][(int) $t['entities_id']] ?? 0) + 1;
@@ -135,6 +152,7 @@ class Slo
                     $span = strtotime((string) $due) - $begin;
                     if ($span > 0 && (time() - $begin) / $span >= 0.8) {
                         $r['open_risk']++;
+                        $r['tickets']['risk'][] = $t;
                     }
                 }
             }

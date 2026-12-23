@@ -37,6 +37,7 @@ class Menu
             $items['escalonamentos'] = ['title' => 'Escalonamentos', 'page' => self::page('/front/escalonamentos.php'), 'icon' => 'ti ti-urgent',
                 'links' => Escalation::canCreate() ? ['add' => self::page('/front/escalonamento.php?novo=1'), 'search' => self::page('/front/escalonamentos.php')] : []];
             if (Perms::can('slo')) {
+                $items['kpis'] = ['title' => 'KPIs', 'page' => self::page('/front/kpis.php'), 'icon' => 'ti ti-chart-dots'];
                 $items['slo'] = ['title' => 'SLO e SLA', 'page' => self::page('/front/slo.php'), 'icon' => 'ti ti-gauge'];
                 $items['gaps'] = ['title' => 'Análise de gaps', 'page' => self::page('/front/gaps.php'), 'icon' => 'ti ti-chart-histogram'];
             }
@@ -54,11 +55,33 @@ class Menu
         return $items;
     }
 
+    /** Menu lateral: uma só entrada. As telas do plugin ficam em abas no topo de cada página (padrão do NOC 360). */
+    public static function sideContent(): array
+    {
+        $items = self::content();
+        if (!$items) {
+            return [];
+        }
+        $first = reset($items);
+        return [self::SECTOR => ['title' => 'Escalations', 'page' => $first['page'], 'icon' => $first['icon']]];
+    }
+
+    /** Barra do plugin no topo: marca + abas (padrão OAK; ver AppBar). Sem $active, acha a aba pelo endereço. */
+    public static function tabs(string $active = ''): string
+    {
+        $items = self::content();
+        return count($items) < 2 ? '' : AppBar::render($items, $active, ['key' => 'escalations', 'name' => 'Escalations', 'icon' => 'ti ti-alarm', 'color' => '#ef4444']);
+    }
+
     public static function header(string $title, string $item): void
     {
-        \Html::header($title, '', self::SECTOR, $item);
+        \Html::header($title, '', self::SECTOR, self::SECTOR);
         echo self::css();
         echo \Html::script(self::url('/js/drawer.js'), ['version' => PLUGIN_ESCALATIONS_VERSION . '-' . @filemtime(dirname(__DIR__) . '/public/js/drawer.js')], false);
+        if ($item === 'kpis') {
+            echo \Html::script(self::url('/js/charts.js'), ['version' => PLUGIN_ESCALATIONS_VERSION . '-' . @filemtime(dirname(__DIR__) . '/public/js/charts.js')], false);
+        }
+        echo self::tabs($item);
     }
 
     /** Fecha a página: imprime as gavetas registradas e o rodapé do GLPI. */

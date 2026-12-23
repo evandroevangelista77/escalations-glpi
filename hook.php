@@ -2,8 +2,10 @@
 
 use GlpiPlugin\Escalations\Api;
 use GlpiPlugin\Escalations\Escalation;
+use GlpiPlugin\Escalations\Kpi;
 use GlpiPlugin\Escalations\Log;
 use GlpiPlugin\Escalations\Outbox;
+use GlpiPlugin\Escalations\Notice;
 use GlpiPlugin\Escalations\Perms;
 use GlpiPlugin\Escalations\Policy;
 use GlpiPlugin\Escalations\Settings;
@@ -71,7 +73,13 @@ function plugin_escalations_install(): bool
         Api::TRACKED => "`id` int $sign NOT NULL AUTO_INCREMENT, `plugin_key` varchar(40) NOT NULL, `type_key` varchar(60) NOT NULL, `ref_key` varchar(120) NOT NULL, `title` varchar(255) NOT NULL,
             `summary` text, `facts` text, `severity` tinyint NOT NULL DEFAULT 3, `entities_id` int NOT NULL DEFAULT 0, `url` varchar(500) NOT NULL DEFAULT '', `start_at` datetime DEFAULT NULL, `due_at` datetime NOT NULL,
             `status` varchar(8) NOT NULL DEFAULT 'active', `escalations_id` int $sign NOT NULL DEFAULT 0, `date_creation` datetime DEFAULT NULL, `date_mod` datetime DEFAULT NULL,
+            `warn_pct` int NOT NULL DEFAULT 0, `warn_users` varchar(255) NOT NULL DEFAULT '', `warned_at` datetime DEFAULT NULL,
             PRIMARY KEY (`id`), UNIQUE KEY `item` (`plugin_key`, `type_key`, `ref_key`), KEY `status_due` (`status`, `due_at`)",
+        // avisos dos plugins em pop-up (sem hierarquia/ACK): um por plugin/tipo/chave/usuário
+        Notice::TABLE => "`id` int $sign NOT NULL AUTO_INCREMENT, `plugin_key` varchar(40) NOT NULL, `type_key` varchar(60) NOT NULL, `ref_key` varchar(120) NOT NULL, `dedup_key` varchar(190) NOT NULL,
+            `users_id` $int, `label` varchar(100) NOT NULL DEFAULT '', `title` varchar(255) NOT NULL, `summary` text, `url` varchar(500) NOT NULL DEFAULT '', `tone` varchar(10) NOT NULL DEFAULT 'info',
+            `status` varchar(8) NOT NULL DEFAULT 'queued', `date_creation` datetime DEFAULT NULL, `shown_at` datetime DEFAULT NULL, `read_at` datetime DEFAULT NULL,
+            PRIMARY KEY (`id`), UNIQUE KEY `dedup` (`dedup_key`), KEY `user_status` (`users_id`, `status`)",
         // permissões: exceções por usuário (permitir/negar, somente notificado, escopo) e por perfil (somente notificado, escopo)
         Perms::USERS => "`id` int $sign NOT NULL AUTO_INCREMENT, `users_id` $int, `grant_bits` int NOT NULL DEFAULT 0, `deny_bits` int NOT NULL DEFAULT 0, `notify_only` tinyint NOT NULL DEFAULT 0,
             `scope` varchar(255) NOT NULL DEFAULT '', `note` varchar(255) NOT NULL DEFAULT '', `users_id_set` $int, `date_mod` datetime DEFAULT NULL,
@@ -87,12 +95,40 @@ function plugin_escalations_install(): bool
         Slo::SNAPSHOTS => "`id` int $sign NOT NULL AUTO_INCREMENT, `snap_date` date NOT NULL, `policies_id` $int, `total` int NOT NULL DEFAULT 0, `ack_breaches` int NOT NULL DEFAULT 0, `res_breaches` int NOT NULL DEFAULT 0,
             `mtta_s` int NOT NULL DEFAULT 0, `mttr_s` int NOT NULL DEFAULT 0, `ack_pct` decimal(6,2) NOT NULL DEFAULT 100, `res_pct` decimal(6,2) NOT NULL DEFAULT 100, `budget_pct` decimal(7,1) NOT NULL DEFAULT 100,
             PRIMARY KEY (`id`), UNIQUE KEY `day` (`snap_date`, `policies_id`)",
+        // KPIs: definição (automático ou manual), lançamentos mensais dos manuais e tratativas dos desvios
+        Kpi::TABLE => "`id` int $sign NOT NULL AUTO_INCREMENT, `name` varchar(150) NOT NULL, `kind` varchar(8) NOT NULL DEFAULT 'manual', `code` varchar(20) NOT NULL DEFAULT '', `unit` varchar(6) NOT NULL DEFAULT '%',
+            `direction` varchar(4) NOT NULL DEFAULT 'up', `target` decimal(14,2) DEFAULT NULL, `margin` decimal(14,2) NOT NULL DEFAULT 0, `policies_id` $int, `users_id_owner` $int, `description` text,
+            `sort` int NOT NULL DEFAULT 100, `is_active` tinyint NOT NULL DEFAULT 1, `date_creation` datetime DEFAULT NULL, `date_mod` datetime DEFAULT NULL, PRIMARY KEY (`id`), KEY `active` (`is_active`)",
+        Kpi::VALUES => "`id` int $sign NOT NULL AUTO_INCREMENT, `kpis_id` $int, `period` char(7) NOT NULL, `value` decimal(14,2) NOT NULL, `comment` varchar(500) NOT NULL DEFAULT '', `users_id` $int, `date_mod` datetime DEFAULT NULL,
+            PRIMARY KEY (`id`), UNIQUE KEY `kpi_period` (`kpis_id`, `period`)",
+        Kpi::ACTIONS => "`id` int $sign NOT NULL AUTO_INCREMENT, `kpis_id` $int, `period` char(7) NOT NULL, `cause` text, `plan` text, `users_id` $int, `due_date` date DEFAULT NULL,
+            `status` varchar(6) NOT NULL DEFAULT 'open', `done_at` datetime DEFAULT NULL, `date_creation` datetime DEFAULT NULL, PRIMARY KEY (`id`), KEY `kpi` (`kpis_id`, `period`)",
     ];
     foreach ($tables as $table => $def) {
         if (!$DB->tableExists($table)) {
             $DB->doQuery("CREATE TABLE `$table` ($def) $opts");
         }
     }
+
+    // 0.4.2: aviso antecipado (pop-up ao responsável ao consumir X% do prazo, antes de escalar)
+    foreach (['warn_pct' => "int NOT NULL DEFAULT 0", 'warn_users' => "varchar(255) NOT NULL DEFAULT ''", 'warned_at' => 'datetime DEFAULT NULL'] as $col => $def) {
+        if ($DB->tableExists(Api::TRACKED) && !$DB->fieldExists(Api::TRACKED, $col)) {
+            $DB->doQuery('ALTER TABLE `' . Api::TRACKED . "` ADD `$col` $def");
+        }
+    }
+    // 0.4.4: pessoas indicadas pelo plugin de origem (destinatário “quem o plugin de origem indicar”)
+    if (!$DB->fieldExists(Escalation::TABLE, 'source_users')) {
+        $DB->doQuery('ALTER TABLE `' . Escalation::TABLE . "` ADD `source_users` varchar(255) NOT NULL DEFAULT ''");
+    }
+    if ($DB->tableExists(Api::TRACKED) && !$DB->fieldExists(Api::TRACKED, 'source_users')) {
+        $DB->doQuery('ALTER TABLE `' . Api::TRACKED . "` ADD `source_users` varchar(255) NOT NULL DEFAULT ''");
+    }
+    foreach ([Escalation::TABLE, Api::TRACKED] as $t) {
+        if ($DB->tableExists($t) && !$DB->fieldExists($t, 'source_fallback')) {
+            $DB->doQuery("ALTER TABLE `$t` ADD `source_fallback` varchar(255) NOT NULL DEFAULT ''");
+        }
+    }
+    Kpi::installDefaults(); // 0.5.0: indicadores automáticos padrão (só com a tabela vazia)
 
     // atualização: papel "escalado / somente notificado" nos alvos dos níveis e nas entregas
     foreach ([Policy::TARGETS, Escalation::DELIVERIES] as $t) {
@@ -156,7 +192,7 @@ function plugin_escalations_install(): bool
 function plugin_escalations_uninstall(): bool
 {
     global $DB;
-    foreach ([Perms::PROFILES, Perms::USERS, Outbox::TABLE, Api::TRACKED, Api::SOURCES, Slo::SNAPSHOTS, Log::TABLE, Escalation::DELIVERIES, Escalation::TABLE, Policy::RULES, Policy::TARGETS, Policy::LEVELS, Policy::TABLE] as $table) {
+    foreach ([Kpi::ACTIONS, Kpi::VALUES, Kpi::TABLE, Notice::TABLE, Perms::PROFILES, Perms::USERS, Outbox::TABLE, Api::TRACKED, Api::SOURCES, Slo::SNAPSHOTS, Log::TABLE, Escalation::DELIVERIES, Escalation::TABLE, Policy::RULES, Policy::TARGETS, Policy::LEVELS, Policy::TABLE] as $table) {
         $DB->dropTable($table, true);
     }
     Config::deleteConfigurationValues(Settings::CONTEXT, array_keys(Settings::DEFAULTS));
